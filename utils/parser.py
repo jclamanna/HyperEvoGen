@@ -1,0 +1,76 @@
+import argparse
+
+def progen_args():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-v", "--version", type=float, choices=[4.8, 4.96], default=4.8,
+                    help="Choose between model version 4.8 or 4.96")
+    
+    parser.add_argument("-o", "--output", default='./results',
+                    help="Specify a path to a folder in which the outputs of model training will go. Creates a results folder in current dir by default.")
+    
+    # Mutually exclusive behavior: load or train model 
+    group = parser.add_mutually_exclusive_group(required=True)
+
+    group.add_argument("-l", "--load",  default=False, 
+                       help="Loads a trained model checkpoint at specified path.")
+
+    # group.add_argument("-t", "--train", action="store_true", 
+    #                    help="Train a new model. Use -ts and -vs to specify training and validation set")
+    group.add_argument("-t", "--train", default=False, 
+                         help="Train a new model by providing a path to an interpro alignment file.")
+    
+    parser.add_argument("--no_preproc", action="store_true", 
+                    help="Disable preprocessing.")
+    
+    parser.add_argument("--no_test", action="store_true", 
+                    help="Skip testing step.")
+    
+    parser.add_argument("-s", "--sequences", default=False,
+                    help="Specify path to a file of sequences to pass to model training")
+    
+    parser.add_argument("-tr", "--train_ratio", type=float, default=0.4,
+                    help="Specify the ratio of how much of the data will be used for training.")
+    
+    parser.add_argument("-vr", "--val_ratio", type=float, default=0.4,
+                    help="Specify the ratio of how much of the data will be used for validation.")
+    
+    parser.add_argument("-ds", "--deg_similarity", default=0.2,
+                    help="Specify the degree of similarity for filtering")
+
+    # Initialize Hyperparameters
+    parser.add_argument("-e", "--epochs", type=int, default=3500,
+                    help="Specify the number of training epochs")
+    
+    parser.add_argument("--prior", default='riemannian_normal',
+                    help="Specify the prior")
+    parser.add_argument("--post", default='wrapped_normal',
+                    help="Specify the post")
+    
+    parser.add_argument("-c", "--curvature", type=float, default=1.0,
+                    help="Specify the curvature")
+    
+    parser.add_argument("-lr", "--learning_rate", type=float, default=2e-5,
+                    help="Specify the learning rate")
+        
+    parser.add_argument("-ld", "--latent_dim", type=int, default=5,
+                    help="Specify the dimension of the latent space")
+    
+    parser.add_argument("-bs", "--batch_size", type=int, default=400,
+                    help="Specify the batch size")
+    
+    parser.add_argument("-pd", "--pat_dist", action="store_true", 
+                    help="Calculate patristic distances")
+    
+    parser.add_argument("-ed", "--embed_dist", action="store_true", 
+                    help="Calculate embedding distances")
+    
+    parser.add_argument("-hd", "--ham_dist", action="store_true", 
+                    help="Calculate hamming distances")
+    
+    parser.add_argument("-bl", "--branch_length", type=int, default=10,
+                    help="Specify the branch length for metrics calculation")
+    
+    parser.add_argument("-td", "--tree_depth", type=int, default=4,
+                    help="Specify the tree depth for metrics calculation")
+    
+    return parser.parse_args()

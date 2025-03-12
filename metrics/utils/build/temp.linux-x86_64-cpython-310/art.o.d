@@ -1,0 +1,2 @@
+build/temp.linux-x86_64-cpython-310/art.o: art.c art.h
+commandline: -I/home/tul68212/anaconda3/envs/torch-gpu/lib/python3.10/site-packages/numpy/core/include -Ibuild/src.linux-x86_64-3.10/numpy/distutils/include -I/home/tul68212/anaconda3/envs/torch-gpu/include/python3.10 -c-O3 -Wall -std=c99 -msse -msse2 -msse3-I/home/tul68212/anaconda3/envs/torch-gpu/lib/python3.10/site-packages/numpy/core/include -Ibuild/src.linux-x86_64-3.10/numpy/distutils/include -I/home/tul68212/anaconda3/envs/torch-gpu/include/python3.10

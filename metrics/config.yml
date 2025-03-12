@@ -1,0 +1,63 @@
+---
+seqConfig:
+  Target:
+    run_model: true
+    color_set: "black"
+    z_order: 100
+  ProGenAT:
+    run_model: True
+    color_set: "red"
+    z_order: 20
+  Indep:
+    run_model: True
+    color_set: "grey"
+    z_order: -25
+  
+
+metricsConfig:
+  sequences_name_pattern: "PF00069"
+  name: "[torch]ProGenLite-DATASET-PF00069uniprot-E3500-Prior-riemannian_normal-Post-wrapped_normal-Curv1.0-LD5-LR2e-05_BS-1000_CLW167000"
+  retrain: true
+  which_vis: 
+    hams: True
+    loglog: True
+    covars: True
+    homs: True
+  r20_pss: "4000"
+  r20_start: "1"
+  r20_end: "10"
+  L: 168
+  A: 21
+  ALPHA: "-ACDEFGHIKLMNPQRSTVWY"
+  zoom: false
+  loglog: true
+  keep_hams: 40000
+  keep_covars: 40000
+
+
+visConfig:
+  alpha: 0.9
+  font: "Andale Mono"
+  font_scale: 3
+  fig_size: 3
+  title_size: 14
+  title: "NA"
+  label_size: 11
+  tick_size: 9
+  line_width: 2
+  line_alpha: 0.7
+  label_padding: 0.3
+  box_font_size: 1.5
+  box_padding: 1
+  marker_size: 5
+  box_style: "round"
+  face_color: "wheat"
+  box_alpha: 0.7
+  tick_rotation: 45
+  tick_length: 4
+  tick_width: 0.6
+  stats_sf: 2
+  dpi: 500
+  pss: 3000
+  show_hp: false
+...
