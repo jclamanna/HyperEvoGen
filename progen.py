@@ -63,6 +63,8 @@ def main():
             mask = munge(fasta, data_name)
             filtered = filterMSA(mask, data_name, args.deg_similarity)
         
+        curvature = args.curvature
+        lat_dim = args.latent_dim
 
         train_ratio = args.train_ratio
         val_ratio = args.val_ratio
@@ -83,6 +85,8 @@ def main():
         lightning_model = training_results[0]
         version = training_results[1]
 
+        results_save_dir = f"{args.output}/{version}"
+
     device = torch.device("cpu")
 
     if args.load:
@@ -97,17 +101,20 @@ def main():
         #Regex to get the model name, train/val ratios, and curvature value from the filename of the model checkpoint
         version = results_save_dir[-2]
 
-        data_name = re.search(r"(?<=ProGenAT-)([A-Za-z\d]+)", results_save_dir[-2])
+        data_name = re.search(r"(?<=ProGenAT-)([A-Za-z\d]+)", version)
         data_name = str(data_name.group(0))
         print(data_name)
 
-        curvature = re.search(r"(?<=-Curv)([\d.]+)", results_save_dir[-2])
+        curvature = re.search(r"(?<=-Curv)([\d.]+)", version)
         curvature = float(curvature.group(0))
 
-        train_ratio = re.search(r"(?<=-TR)([\d.]+)", results_save_dir[-2])
+        lat_dim = re.search(r"(?<=-LD)([\d.]+)", version)
+        lat_dim = int(lat_dim.group(0))
+
+        train_ratio = re.search(r"(?<=-TR)([\d.]+)", version)
         train_ratio = float(train_ratio.group(0))
 
-        val_ratio = re.search(r"(?<=-VR)([\d.]+)", results_save_dir[-2])
+        val_ratio = re.search(r"(?<=-VR)([\d.]+)", version)
         val_ratio = float(val_ratio.group(0))
 
         test_ratio = 1-train_ratio-val_ratio
@@ -124,15 +131,15 @@ def main():
     trained_model.decoder.eval()
     lightning_model.eval()
 
+    test_path = f"./preprocessing/{data_name}/test_{data_name}_split{test_ratio}"
+    test_set = loadSeqs(test_path)[0].astype("int64")
+
     if not args.no_test:
         train_path = f"./preprocessing/{data_name}/train_{data_name}_split{train_ratio}"
         train_set = loadSeqs(train_path)[0].astype("int64")
 
         val_path = f"./preprocessing/{data_name}/val_{data_name}_split{val_ratio}"
         val_set = loadSeqs(val_path)[0].astype("int64")
-
-        test_path = f"./preprocessing/{data_name}/test_{data_name}_split{test_ratio}"
-        test_set = loadSeqs(test_path)[0].astype("int64")
 
         if test_set.shape[0] > 10000:
              test_set = test_set[0:10000]
@@ -239,48 +246,6 @@ def main():
     
         neighbor_joining(hyperbolic, results_save_dir, "neighbor_joining_hyperbolic")
         neighbor_joining(pairwise, results_save_dir, "neighbor_joining_pairwise")
-
-        # if args.pat_dist:
-        #     if f"PatDists_BL{BRANCH_LENGTH}MD{TREE_DEPTH}.npy" in pat_dir:
-        #         print("Loading Pat Dists...")
-        #         patDists = np.load(pat_save_dir+f"/PatDists_BL{BRANCH_LENGTH}MD{TREE_DEPTH}.npy")
-        #         print(patDists.shape)
-        #         print("Done!")
-        #     else:
-        #         print("Computing Pat Dists...")
-        #         patDists = calculate_tip_distances(TREE_DEPTH,BRANCH_LENGTH)
-        #         np.save(pat_save_dir+f"/PatDists_BL{BRANCH_LENGTH}MD{TREE_DEPTH}.npy", patDists)
-        #         print("Done!")
-
-        # if args.embed_dist:
-        #     if f"EmbeddingDists_BL{BRANCH_LENGTH}MD{TREE_DEPTH}.npy" in embed_dir:
-        #         print("Loading Embedding Dists...")
-        #         embeddingDistMatrix=np.load(embed_save_dir+f"/EmbeddingDists_BL{BRANCH_LENGTH}MD{TREE_DEPTH}.npy")
-        #         print(embeddingDistMatrix.shape)
-        #         print("Done!")
-        #     else:
-        #         print("Computing Embedding Dists...")
-        #         embeddingDistMatrix = distance_matrix_hyperbolic(mu, curvature=curvature)
-        #         np.save(embed_save_dir+f"/EmbeddingDists_BL{BRANCH_LENGTH}MD{TREE_DEPTH}.npy",embeddingDistMatrix)
-        #         print("Done!")
-
-        # if args.ham_dist:
-        #     if f"HammingDists_BL{BRANCH_LENGTH}MD{TREE_DEPTH}.npy" in ham_dir:
-        #         print("Loading Hamming Dists...")
-        #         hammingDistMatrix=np.load(ham_save_dir+f"/HammingDists_BL{BRANCH_LENGTH}MD{TREE_DEPTH}.npy")
-        #         print(hammingDistMatrix.shape)
-        #         print("Done!")
-        #     else:
-        #         print("Computing Hamming Dists...")
-        #         hammingDistMatrix = pairwise_hamming_distance_v2(tip_seqs_oh)
-        #         np.save(ham_save_dir+f"/HammingDists_BL{BRANCH_LENGTH}MD{TREE_DEPTH}.npy",hammingDistMatrix)
-        #         print("Done!")
-
-        # if args.pat_dist and args.embed_dist and args.ham_dist:
-        #     print("Plotting...")
-        #     avgPlot(patDists, embeddingDistMatrix, hammingDistMatrix, results_save_dir+"/plots",f"MatrixCompare-BL{BRANCH_LENGTH}-MD{TREE_DEPTH}")
-    
-
 
 if __name__ == '__main__':
     main()
