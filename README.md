@@ -2,13 +2,13 @@
 A command line tool for custom training of the ProGenAT model. 
 
 ## Getting Started
-You can train a model using ```-t``` by providing either a path to a multiple sequence alignment file or a valid InterPro accession name. In the later case, the msa will be downloaded automatically from InterPro. This file will then be split into training, testing, and validation sets. The ratios for this split can be specified using -tr for training and -vr for validation.
+You can train a model using ```-t``` by providing either a path to a multiple sequence alignment (MSA) file or a valid InterPro accession name (i.e. PF00010). In the later case, the MSA will be downloaded automatically from the InterPro database. This file will then go through preprocessing and be split into training, testing, and validation sets. The ratios for this split can be specified using floats passed with -tr for training and -vr for validation, with the remainder being used for testing set.
 
 ex.: ```progen.py -t path_to_msa_file -tr train_ratio -vr vaidation_ratio```
 
 Various hyperparameters for training like epochs (```-e```), learning rate (```-lr```), and others can be specified using flags listed in the **Command Line Arguments** section.
 
-A model trained previously can be loaded with ```-l``` given a path to a pytorch model checkpoint.
+A model trained previously can be loaded with ```-l``` given a path to its pytorch model checkpoint.
 
 ex.: ```progen.py -l path_to_model_checkpoint```
 
@@ -27,7 +27,7 @@ ex.: ```progen.py -t -o path_to_output_folder -t path_to_msa_file```
 Various metrics calculations will be performed (Covariance, r20, and Hamming) comparing model generated sequences to the testing set and independently generated sequences. These run by default when training or loading a model, running with the ```--no_test``` flag will skip all of these. The results and visualizations of these calculations will be saved in the ```/plots``` folder in the model's output directory. 
 
 ## Neighbor Joining
-You can provide a file of tip sequences that you wish to perform a neighbor joining algorithm on using ```-s```. Two newick tree files will then be created, one using pariwise hamming distance and another using hyperbolic distance. Accompanying images of these trees will also be generated. These results will be saved in the ```/NeighborJoining``` folder in the output directory.
+You can provide a file of tip sequences that you wish to perform a neighbor joining algorithm on using ```-s```. Two newick tree files will then be created, one using pariwise hamming distance and another using hyperbolic distance. Accompanying images of these trees will also be generated. These results will be saved in a ```/NeighborJoining``` folder in the output directory.
 
 ## Command Line Arguments
 
@@ -66,13 +66,6 @@ You can provide a file of tip sequences that you wish to perform a neighbor join
 ```-bs```, ```--batch_size```: Specify the batch size.
 
 ```-s```, ```--sequences```: Specify path to sequence file for testing and metrics.
-
-```-pd```, ```--pat_dist```: Calculate patristic distances.
-    
-```-ed```, ```--embed_dist```: Calculate embedding distances.
-
-```-hd```, ```--ham_dist```: Calculate hamming distances.
-
 ```-bl```, ```--branch_length```: Specify the branch length for metrics calculation.
     
 ```-td```, ```--tree_depth```: Specify the tree depth for metrics calculation.
