@@ -175,7 +175,7 @@ def main():
 
         paths = {} 
         
-        paths["out_path"] = f"./results/{version}/plots/"
+        paths["out_path"] = f"{results_save_dir}/plots/"
         paths["vis_path"] = paths["out_path"] + "vis/"
         paths["r20_path"] = paths["out_path"] + "r20/"
         paths["data_path"] = results_save_dir
@@ -212,22 +212,6 @@ def main():
         else:
             print(f"ERROR: File {args.sequences} does not exist.")
             exit(1)
-
-        pat_save_dir = results_save_dir + "/PatristicDists"
-        embed_save_dir = results_save_dir + "/EmbeddingDists"
-        ham_save_dir = results_save_dir + "/HammingDists"
-
-        for dir in [pat_save_dir, embed_save_dir, ham_save_dir]:
-            if not os.path.exists(dir):
-                os.makedirs(dir)
-
-        #results_dir = os.listdir(results_save_dir)
-        pat_dir = os.listdir(pat_save_dir)
-        embed_dir = os.listdir(embed_save_dir)
-        ham_dir = os.listdir(ham_save_dir)
-        
-        BRANCH_LENGTH = args.branch_length
-        TREE_DEPTH = args.tree_depth
 
         tip_seqs = loadSeqs(sequences)[0].astype("int64")
         
