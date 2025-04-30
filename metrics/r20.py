@@ -10,7 +10,7 @@ def make_r20(paths, labels, seqConfig, metricsConfig, visConfig):
     plotr20(labels,paths,seqConfig,metricsConfig,visConfig)
     
 def makeDB(paths, metricsConfig):
-    command=("./metrics/utils/HOM_r20.py make_db " +
+    command=("python ./metrics/utils/HOM_r20.py make_db " +
         paths["r20_path"] + 
         metricsConfig["name"] +
         " " + metricsConfig["r20_pss"] +
@@ -22,7 +22,7 @@ def makeDB(paths, metricsConfig):
 
 def compute(labels, paths, metricsConfig):
     command=(
-        "./metrics/utils/HOM_r20.py count " +
+        "python ./metrics/utils/HOM_r20.py count " +
         paths["r20_path"] + metricsConfig["name"] +
         " " + paths["r20_path"] + "r20_mi " +
         # self.paths["data_path"] + "test_" + self.metricsConfig["sequences_name_pattern"] +
