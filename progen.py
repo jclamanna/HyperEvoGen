@@ -3,6 +3,7 @@ import os
 import numpy as np
 import subprocess
 
+from matplotlib import pyplot as plt
 import seaborn as sns
 colors = sns.color_palette('pastel')
 
@@ -154,6 +155,45 @@ def main():
         print(seq_len)
 
         train_val_seqs_oh = ONE_HOT[np.vstack([train_set, val_set])]
+        val_seqs_oh = ONE_HOT[val_set]
+        torch_val_seqs = torch.from_numpy(val_seqs_oh).to(device=device, dtype=torch.float32)
+        mu = trained_model.encoder(torch_val_seqs).embedding.cpu().detach().numpy()
+
+        fig = plt.figure(figsize=(12,12))
+        r = np.max(np.abs(mu))
+        counter = 0
+        for z1 in range(lat_dim):
+            print('Var z{}: {}'.format(z1, np.var(mu[:, z1])))
+            for z2 in range(z1+1,lat_dim):
+                counter += 1
+                fig.add_subplot(lat_dim-1,lat_dim-1,counter)
+
+                plt.scatter(mu[:, z2], mu[:, z1],
+                    # c=label,
+                    # cmap=DarkBlue
+                    )
+
+                plt.xlim(-r,r)
+                plt.ylim(-r,r)
+
+                fs = 26
+                if lat_dim <= 7:
+                    fs *= 2
+                if z1 == 0:
+                    plt.xlabel('$z_{{{}}}$'.format(z2), fontsize=fs, labelpad=fs/2)
+                    plt.gca().xaxis.set_label_position('top')
+                if z2 == lat_dim -1:
+                    plt.ylabel('$z_{{{}}}$'.format(z1), fontsize=fs)
+                    plt.gca().yaxis.set_label_position('right')
+
+                plt.xticks([])
+                plt.yticks([])
+            counter += z1+1
+
+        plt.subplots_adjust(right=0.92, bottom=0.01, left=0.01, top=0.92)
+        
+        plt.tight_layout()
+        plt.savefig(results_save_dir + f'/plots/LatentSpace-{version}.png')
 
         print("Generating Model Sequences...")
         generate_sequences(test_set_len, ALPHA, results_save_dir, trained_model, train_val_seqs_oh, seq_len, version)
