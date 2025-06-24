@@ -1,7 +1,6 @@
 import re
 import string
 import random
-import argparse
 import numpy as np
 import os
 import matplotlib.pyplot as plt
@@ -9,55 +8,18 @@ from numpy.random import randint
 from Bio import AlignIO
 import utils.seqload as seqload
 
-#''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
-# This program preprocesses sequence data from InterPro database through a 4 step process. 
-
-#TO RUN:
-#ARGUMENTS: 1. Dataset Name  
-#           2. Absolute file path to working directory 
-#           3. Filter value  
-#           4. Train Split Ratio  
-#           5. Test Split Ratio
-
-'''(example): python PreProcessing.py PF00018 /home/tul60699/work/Laura/ 0.2 0.7 0.2'''
-#'''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
-
-#Initialize argparse
-# parser = argparse.ArgumentParser()
-# parser.add_argument('DATASET_NAME', help= 'Enter the name of the dataset (ex. PF00018)')
-# parser.add_argument('-c','--convert', type=str, help="Converts given file from interpro to fasta file")
-# parser.add_argument('-m','--munge', type=str, help="Preprocesses given fasta file")
-# parser.add_argument('-f','--filter', nargs ='*', help="Filters given fasta file by given filter ratio")
-# parser.add_argument('-s','--split', nargs ='*', help="Splits given fasta file by given train/test/val ratios. These values should sum to 1.0")
-# parser.add_argument('-a','--all', nargs ='*', help="Takes given fasta file, munges, filers and splits it. Must input filter and ttv split ratios as arguments in that order!")
-
-# args = parser.parse_args()
-
-# -- -- -- -- -- funcs -- -- -- -- -- 
 # STEP 1
-# This function converts an interpro database file into a FASTA file
+# This function converts an interpro database file (Stockholm format) into a FASTA file
 def makeFasta(FILEPATH, DATASET):
     print("Beginning preprocessing.\nBeginning step 1: makeFasta...")
-    #file names
-    input_file = FILEPATH
 
+    input_file = FILEPATH
     output_dir = "./preprocessing/" + DATASET
     os.makedirs(output_dir, exist_ok=True)
     output_file = output_dir + "/" + DATASET + "_interpro.fa"
     
-    table = str.maketrans('', '', string.ascii_lowercase)
-    fp = open(input_file,"r")
-    with open(output_file,"w") as out:
-        for line in fp:
-            if line.startswith(("#","\n","//")):
-                continue
-            else:
-                line = line.strip().split()
-                #print(">" + line[0]+ '\n')
-                out.write(">"+ line[0]+'\n')
-                out.write(line[1].upper().replace(".","-")+'\n')
-                #print(line[1].upper().replace(".","-")+'\n')
-    fp.close()
+    AlignIO.convert(input_file, "stockholm", output_file, "fasta")
+    
     print("FASTA file written to:", output_file)
     return output_file
 
