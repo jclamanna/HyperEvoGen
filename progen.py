@@ -69,11 +69,11 @@ def main():
 
         train_ratio = args.train_ratio
         val_ratio = args.val_ratio
-        test_ratio = 1-train_ratio-val_ratio
+        test_ratio = round(1-train_ratio-val_ratio, 2)
         ttv(filtered, data_name, train_ratio, test_ratio, val_ratio)
 
         train_path = "preprocessing/"+data_name+ "/train_" + data_name + "_split" + str(args.train_ratio)
-        val_path = "preprocessing/"+data_name+ "/train_" + data_name + "_split" + str(args.val_ratio)
+        val_path = "preprocessing/"+data_name+ "/val_" + data_name + "_split" + str(args.val_ratio)
 
         # Read the data
         train_seqs = loadSeqs(train_path)[0].astype("int64")
