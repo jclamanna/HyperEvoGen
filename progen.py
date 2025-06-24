@@ -60,7 +60,8 @@ def main():
             exit(1)
             
         if not args.no_preproc:
-            fasta = makeFasta(msa_file, data_name)
+            if not args.fasta:
+                fasta = makeFasta(msa_file, data_name)
             mask = munge(fasta, data_name)
             filtered = filterMSA(mask, data_name, args.deg_similarity)
     
