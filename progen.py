@@ -38,7 +38,13 @@ def main():
     ONE_HOT = np.eye(SEQ_DEPTH)
     
     if args.train:
-        if "/" in args.train:
+        if args.pfam:
+            data_name = args.train
+            download_pfam_msa(data_name, alignment_type="full")
+            msa_file = f"./data/{data_name}_msa"
+            subprocess.run(f"gunzip {msa_file}.gz", shell=True, check=True)
+
+        else:
             if not os.path.exists(args.train):
                 print(f"ERROR: {args.train} is not a valid filepath")
                 exit(1)
@@ -48,21 +54,15 @@ def main():
             data_name = re.search(r"^[A-Za-z\d]+", file_name)
             data_name = data_name.group(0)
             print(data_name)
-        else:
-            data_name = args.train
-            download_pfam_msa(data_name, alignment_type="full")
-
-            msa_file = f"./data/{data_name}_msa"
-            subprocess.run(f"gunzip {msa_file}.gz", shell=True, check=True) #see if there's a way to avoid this
         
         if args.train_ratio + args.val_ratio > 1.0:
             print("ERROR: sum of train and val ratios is greater than 1")
             exit(1)
             
         if not args.no_preproc:
-            fasta = makeFasta(msa_file, data_name)
-            mask = munge(fasta, data_name)
-            filtered = filterMSA(mask, data_name, args.deg_similarity)
+                fasta = makeFasta(msa_file, data_name)
+                mask = munge(fasta, data_name)
+                filtered = filterMSA(mask, data_name, args.deg_similarity)
         
         curvature = args.curvature
         lat_dim = args.latent_dim

@@ -165,7 +165,6 @@ def munge(FILEPATH, DATASET):
     print("Sequences removed:", count)
     print("Munge complete. Saved to:", out_name)
     return out_name
-    fp.close()
 
 # STEP 3
 # This function excludes sequences that are too similar

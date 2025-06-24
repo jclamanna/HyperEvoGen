@@ -19,6 +19,9 @@ def progen_args():
     group.add_argument("-t", "--train", default=False, 
                          help="Train a new model by providing a path to an interpro alignment file.")
     
+    parser.add_argument("--pfam", action="store_true",
+                        help="Flags that training data should be directly downloaded from pfam")
+
     parser.add_argument("--no_preproc", action="store_true", 
                     help="Disable preprocessing.")
     
