@@ -19,6 +19,12 @@ def progen_args():
     group.add_argument("-t", "--train", default=False, 
                          help="Train a new model by providing a path to an interpro alignment file.")
     
+    parser.add_argument("--fasta","--stockholm", action="store_true",
+                        help="Fasta format training set, do not run format conversion")
+
+    parser.add_argument("--pfam", action="store_true",
+                        help="Flags that training data should be directly downloaded from pfam")
+
     parser.add_argument("--no_preproc", action="store_true", 
                     help="Disable preprocessing.")
     
@@ -28,10 +34,10 @@ def progen_args():
     parser.add_argument("-s", "--sequences", default=False,
                     help="Specify path to a file of sequences to pass to model training")
     
-    parser.add_argument("-tr", "--train_ratio", type=float, default=0.4,
+    parser.add_argument("-tr", "--train_ratio", type=float, default=0.7,
                     help="Specify the ratio of how much of the data will be used for training.")
     
-    parser.add_argument("-vr", "--val_ratio", type=float, default=0.4,
+    parser.add_argument("-vr", "--val_ratio", type=float, default=0.2,
                     help="Specify the ratio of how much of the data will be used for validation.")
     
     parser.add_argument("-ds", "--deg_similarity", default=0.2,

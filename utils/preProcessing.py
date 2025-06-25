@@ -1,63 +1,25 @@
 import re
 import string
 import random
-import argparse
 import numpy as np
 import os
 import matplotlib.pyplot as plt
 from numpy.random import randint
-from Bio import AlignIO
+from Bio import SeqIO, AlignIO
 import utils.seqload as seqload
 
-#''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
-# This program preprocesses sequence data from InterPro database through a 4 step process. 
-
-#TO RUN:
-#ARGUMENTS: 1. Dataset Name  
-#           2. Absolute file path to working directory 
-#           3. Filter value  
-#           4. Train Split Ratio  
-#           5. Test Split Ratio
-
-'''(example): python PreProcessing.py PF00018 /home/tul60699/work/Laura/ 0.2 0.7 0.2'''
-#'''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
-
-#Initialize argparse
-# parser = argparse.ArgumentParser()
-# parser.add_argument('DATASET_NAME', help= 'Enter the name of the dataset (ex. PF00018)')
-# parser.add_argument('-c','--convert', type=str, help="Converts given file from interpro to fasta file")
-# parser.add_argument('-m','--munge', type=str, help="Preprocesses given fasta file")
-# parser.add_argument('-f','--filter', nargs ='*', help="Filters given fasta file by given filter ratio")
-# parser.add_argument('-s','--split', nargs ='*', help="Splits given fasta file by given train/test/val ratios. These values should sum to 1.0")
-# parser.add_argument('-a','--all', nargs ='*', help="Takes given fasta file, munges, filers and splits it. Must input filter and ttv split ratios as arguments in that order!")
-
-# args = parser.parse_args()
-
-# -- -- -- -- -- funcs -- -- -- -- -- 
 # STEP 1
-# This function converts an interpro database file into a FASTA file
+# This function converts an interpro database file (Stockholm format) into a FASTA file
 def makeFasta(FILEPATH, DATASET):
     print("Beginning preprocessing.\nBeginning step 1: makeFasta...")
-    #file names
-    input_file = FILEPATH
 
+    input_file = FILEPATH
     output_dir = "./preprocessing/" + DATASET
     os.makedirs(output_dir, exist_ok=True)
     output_file = output_dir + "/" + DATASET + "_interpro.fa"
     
-    table = str.maketrans('', '', string.ascii_lowercase)
-    fp = open(input_file,"r")
-    with open(output_file,"w") as out:
-        for line in fp:
-            if line.startswith(("#","\n","//")):
-                continue
-            else:
-                line = line.strip().split()
-                #print(">" + line[0]+ '\n')
-                out.write(">"+ line[0]+'\n')
-                out.write(line[1].upper().replace(".","-")+'\n')
-                #print(line[1].upper().replace(".","-")+'\n')
-    fp.close()
+    AlignIO.convert(input_file, "stockholm", output_file, "fasta")
+
     print("FASTA file written to:", output_file)
     return output_file
 
@@ -165,40 +127,31 @@ def munge(FILEPATH, DATASET):
     print("Sequences removed:", count)
     print("Munge complete. Saved to:", out_name)
     return out_name
-    fp.close()
 
 # STEP 3
 # This function excludes sequences that are too similar
 def filterMSA(FILEPATH, DATASET, deg_similarity):
     print("\nBeginning step 3: filterMSA...\n")
-    # initialize file names
+
     in_name = FILEPATH
-    out_name = f"preprocessing/{DATASET}/{DATASET}_nope10_short_seqs"
     output_file = f"preprocessing/{DATASET}/{DATASET}_nope10_short_seqs_filter{deg_similarity}"
     
-    # remove FASTA names --> want sequences only
-    out = open(out_name, 'w')
-    pattern = r'^>.*\n' 
-    for line in open(in_name, 'r'):
-        line = re.sub(pattern, '', line, flags=re.MULTILINE) 
-        out.write(line)
-    
+    input_alignment = AlignIO.read(in_name, "fasta-2line")
     # load seqs
-    s = seqload.loadSeqs(out_name)[0] #file name
-    cutoff = 1-deg_similarity #standard = 0.2
-    L = s.shape[1]
-    print(f"length of each sequence: {L} amino acids")
-    inds = []
-    out_seq = []
-    while s.shape[0] != 0:
-        ind = randint(s.shape[0])
-        out_seq.append(s[ind].copy()) # no ref to s
-        s = s[np.sum(s == s[ind,:], axis=1)/float(L) < cutoff,:]
-        # print(s.shape)
+    cutoff = round(1-deg_similarity, 2)
+    alignment_length = input_alignment.get_alignment_length()
+    print(f"length of each sequence: {alignment_length} amino acids")
 
-    #with os.fdopen(sys.stdout.fileno(), 'wb', closefd=False) as fp:
-    with open(output_file, 'wb') as fp:
-        seqload.writeSeqs(fp, np.array(out_seq))
+    sampling_array = np.array([list(str(record.seq)) for record in input_alignment])
+    out_seqs = []
+    while sampling_array.shape[0] != 0:
+        ind = randint(sampling_array.shape[0])
+        out_seqs.append(str.join('',sampling_array[ind,:]))
+        sampling_array = sampling_array[np.sum(sampling_array == sampling_array[ind,:], axis=1)
+                                        /float(alignment_length) < cutoff,:]
+    with open(output_file, 'w') as fp:
+        for line in out_seqs:
+            fp.write(line + "\n")
 
     print("Filtering complete. saved to:", output_file)
     return output_file
@@ -217,8 +170,8 @@ def ttv(FILEPATH, DATASET, TRAINRATIO, TESTRATIO, VAL_RATIO):
     in_name = FILEPATH
     
     #read seqs
-    f = open(in_name, 'r')
-    seqs = f.read().split("\n")[:-1]
+    with open(in_name, 'r') as f:
+        seqs = f.read().split("\n")[:-1]
     random.shuffle(seqs)
     seqs = np.asarray(seqs)
     train, test, val = np.split(seqs, [int(len(seqs)*TRAINRATIO), int(len(seqs)*(TRAINRATIO+TESTRATIO))])
