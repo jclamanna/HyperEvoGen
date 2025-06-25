@@ -5,7 +5,7 @@ import numpy as np
 import os
 import matplotlib.pyplot as plt
 from numpy.random import randint
-from Bio import AlignIO
+from Bio import SeqIO, AlignIO
 import utils.seqload as seqload
 
 # STEP 1
@@ -19,7 +19,7 @@ def makeFasta(FILEPATH, DATASET):
     output_file = output_dir + "/" + DATASET + "_interpro.fa"
     
     AlignIO.convert(input_file, "stockholm", output_file, "fasta")
-    
+
     print("FASTA file written to:", output_file)
     return output_file
 
@@ -132,34 +132,26 @@ def munge(FILEPATH, DATASET):
 # This function excludes sequences that are too similar
 def filterMSA(FILEPATH, DATASET, deg_similarity):
     print("\nBeginning step 3: filterMSA...\n")
-    # initialize file names
+
     in_name = FILEPATH
-    out_name = f"preprocessing/{DATASET}/{DATASET}_nope10_short_seqs"
     output_file = f"preprocessing/{DATASET}/{DATASET}_nope10_short_seqs_filter{deg_similarity}"
     
-    # remove FASTA names --> want sequences only
-    out = open(out_name, 'w')
-    pattern = r'^>.*\n' 
-    for line in open(in_name, 'r'):
-        line = re.sub(pattern, '', line, flags=re.MULTILINE) 
-        out.write(line)
-    
+    input_alignment = AlignIO.read(in_name, "fasta-2line")
     # load seqs
-    s = seqload.loadSeqs(out_name)[0] #file name
-    cutoff = 1-deg_similarity #standard = 0.2
-    L = s.shape[1]
-    print(f"length of each sequence: {L} amino acids")
-    inds = []
-    out_seq = []
-    while s.shape[0] != 0:
-        ind = randint(s.shape[0])
-        out_seq.append(s[ind].copy()) # no ref to s
-        s = s[np.sum(s == s[ind,:], axis=1)/float(L) < cutoff,:]
-        # print(s.shape)
+    cutoff = round(1-deg_similarity, 2)
+    alignment_length = input_alignment.get_alignment_length()
+    print(f"length of each sequence: {alignment_length} amino acids")
 
-    #with os.fdopen(sys.stdout.fileno(), 'wb', closefd=False) as fp:
-    with open(output_file, 'wb') as fp:
-        seqload.writeSeqs(fp, np.array(out_seq))
+    sampling_array = np.array([list(str(record.seq)) for record in input_alignment])
+    out_seqs = []
+    while sampling_array.shape[0] != 0:
+        ind = randint(sampling_array.shape[0])
+        out_seqs.append(str.join('',sampling_array[ind,:]))
+        sampling_array = sampling_array[np.sum(sampling_array == sampling_array[ind,:], axis=1)
+                                        /float(alignment_length) < cutoff,:]
+    with open(output_file, 'w') as fp:
+        for line in out_seqs:
+            fp.write(line + "\n")
 
     print("Filtering complete. saved to:", output_file)
     return output_file
@@ -178,8 +170,8 @@ def ttv(FILEPATH, DATASET, TRAINRATIO, TESTRATIO, VAL_RATIO):
     in_name = FILEPATH
     
     #read seqs
-    f = open(in_name, 'r')
-    seqs = f.read().split("\n")[:-1]
+    with open(in_name, 'r') as f:
+        seqs = f.read().split("\n")[:-1]
     random.shuffle(seqs)
     seqs = np.asarray(seqs)
     train, test, val = np.split(seqs, [int(len(seqs)*TRAINRATIO), int(len(seqs)*(TRAINRATIO+TESTRATIO))])

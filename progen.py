@@ -61,8 +61,8 @@ def main():
             
         if not args.no_preproc:
             if not args.fasta:
-                fasta = makeFasta(msa_file, data_name)
-            mask = munge(fasta, data_name)
+                msa_file = makeFasta(msa_file, data_name)
+            mask = munge(msa_file, data_name)
             filtered = filterMSA(mask, data_name, args.deg_similarity)
     
         curvature = args.curvature
