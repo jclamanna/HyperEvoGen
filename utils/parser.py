@@ -34,7 +34,7 @@ def progen_args():
     parser.add_argument("-s", "--sequences", default=False,
                     help="Specify path to a file of sequences to pass to model training")
     
-    parser.add_argument("-gap", "--gap-threshold", type=int, default=20,
+    parser.add_argument("-gap", "--gap_threshold", type=int, default=20,
                     help="Specify the maximum percentage of gaps allowed for a column to be passed through preprocessing")
     
     parser.add_argument("-tr", "--train_ratio", type=float, default=0.7,
