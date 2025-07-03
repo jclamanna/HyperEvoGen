@@ -62,7 +62,9 @@ def main():
         if not args.no_preproc:
             if not args.fasta:
                 msa_file = makeFasta(msa_file, data_name)
-            mask = munge(msa_file, data_name)
+            threshold = args.gap_threshold if (args.gap_threshold and args.gap_threshold < 100)\
+                else 20
+            mask = munge(msa_file, data_name, gap_threshold=threshold)
             filtered = filterMSA(mask, data_name, args.deg_similarity)
     
         curvature = args.curvature

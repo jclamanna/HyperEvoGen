@@ -25,7 +25,7 @@ def makeFasta(FILEPATH, DATASET):
 
 # STEP 2
 # This function condenses sequences from a FASTA file and outputs a new FASTA file (removes gaps)
-def munge(FILEPATH, DATASET):
+def munge(FILEPATH, DATASET, gap_threshold = 20):
     print("\nBeginning step 2: munge...\n")
     # Read the MSA file using AlignIO
     fig, ax = plt.subplots()
@@ -55,7 +55,7 @@ def munge(FILEPATH, DATASET):
         except KeyError:
             gap_percent = 0
 
-        if gap_percent >= 20:
+        if gap_percent >= gap_threshold:
             mask.append("_")
             dels.append(i)
         else:
@@ -110,6 +110,7 @@ def munge(FILEPATH, DATASET):
 
     plt.legend(symbols)
     plt.savefig(hist_name)
+    print(f"Masked {len(dels)} positions over a {gap_threshold}% gap threshold")
 
     count = 0
     with open(out_name, "w") as fp:
@@ -191,24 +192,3 @@ def ttv(FILEPATH, DATASET, TRAINRATIO, TESTRATIO, VAL_RATIO):
         for seq in test:
             fp.write(seq+'\n')
     print("\nSplit complete.")
-
-# -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
-
-# if not os.path.isdir("output/"+args.DATASET_NAME):
-#     os.mkdir("output/"+args.DATASET_NAME)
-
-# # if args.all is not None:
-#     munge_out = munge(args.all[0], args.DATASET_NAME)
-#     filter_out = filterMSA(munge_out, args.DATASET_NAME, float(args.all[1]))
-#     ttv(filter_out, args.DATASET_NAME, float(args.all[2]), float(args.all[3]), float(args.all[4]))
-
-
-# if args.convert is not None:
-#     makeFasta(args.convert, args.DATASET_NAME)
-# if args.munge is not None:
-#     munge(args.munge, args.DATASET_NAME)
-# if args.filter is not None:
-#     filterMSA(args.filter[0], args.DATASET_NAME, float(args.filter[1]))
-# if args.split is not None:
-#     ttv(args.split[0], args.DATASET_NAME, float(args.split[1]), float(args.split[2]), float(args.split[3]))
-
