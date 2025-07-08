@@ -111,6 +111,7 @@ def munge(FILEPATH, DATASET, gap_threshold = 20):
     plt.legend(symbols)
     plt.savefig(hist_name)
     print(f"Masked {len(dels)} positions with more gaps than the {gap_threshold}% gap threshold")
+    print(f"{num_columns - len(dels)} positions unmasked")
 
     count = 0
     with open(out_name, "w") as fp:
