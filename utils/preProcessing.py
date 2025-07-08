@@ -13,12 +13,9 @@ import utils.seqload as seqload
 def makeFasta(FILEPATH, DATASET):
     print("Beginning preprocessing.\nBeginning step 1: makeFasta...")
 
-    input_file = FILEPATH
-    output_dir = "./preprocessing/" + DATASET
-    os.makedirs(output_dir, exist_ok=True)
-    output_file = output_dir + "/" + DATASET + "_interpro.fa"
+    output_file = "./preprocessing/" + DATASET + "/interpro.fa"
     
-    AlignIO.convert(input_file, "stockholm", output_file, "fasta")
+    AlignIO.convert(FILEPATH, "stockholm", output_file, "fasta")
 
     print("FASTA file written to:", output_file)
     return output_file
@@ -72,8 +69,8 @@ def munge(FILEPATH, DATASET, gap_threshold = 20):
     mask = np.asarray(mask)
     msa = np.delete(msa,dels,axis=1)
     print(mask)
-    open(mask_name, 'w')
-    np.save(mask_name, mask)
+    with open(mask_name, 'w') as mask_file:
+        np.save(mask_name, mask)
 
     symbols = ['G','A','V','P','M','L','I','F','W','C','S','T','Y','H','R','K','Q','N','D','E','-']
     a_color = { 

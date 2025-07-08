@@ -51,14 +51,20 @@ def main():
 
             msa_file = args.train
             file_name = args.train.split('/')[-1]
-            data_name = re.search(r"^[A-Za-z\d]+", file_name)
-            data_name = data_name.group(0)
+            if args.dataset_name:
+                data_name = args.dataset_name
+            else:
+                data_name = re.search(r"^[A-Za-z\d]+", file_name)
+                data_name = data_name.group(0)
             print(data_name)
         
         if args.train_ratio + args.val_ratio > 1.0:
             print("ERROR: sum of train and val ratios is greater than 1")
             exit(1)
-            
+        
+        output_dir = "./preprocessing/" + data_name
+        os.makedirs(output_dir, exist_ok=True)
+        
         if not args.no_preproc:
             if not args.fasta:
                 msa_file = makeFasta(msa_file, data_name)
@@ -105,8 +111,11 @@ def main():
         #Regex to get the model name, train/val ratios, and curvature value from the filename of the model checkpoint
         version = results_save_dir[-2]
 
-        data_name = re.search(r"(?<=ProGenAT-)([A-Za-z\d]+)", version)
-        data_name = str(data_name.group(0))
+        if args.dataset_name:
+                data_name = args.dataset_name
+        else:
+            data_name = re.search(r"(?<=ProGenAT-)([A-Za-z\d]+)", version)
+            data_name = str(data_name.group(0))
         print(data_name)
 
         curvature = re.search(r"(?<=-Curv)([\d.]+)", version)
