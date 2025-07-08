@@ -46,6 +46,7 @@ def munge(FILEPATH, DATASET, gap_threshold = 20):
     freqs = list(map(lambda i: np.unique(msa[:, i], return_counts=True), range(num_columns)))
     mask = []
     dels=[]
+    insertions=[]
     freqDicts = []    
     for i, freq in enumerate(freqs):
         freqDict = dict(zip(freq[0],freq[1]))
@@ -58,6 +59,12 @@ def munge(FILEPATH, DATASET, gap_threshold = 20):
         if gap_percent >= gap_threshold:
             mask.append("_")
             dels.append(i)
+
+        elif re.search('[a-z]', "".join([*freqDict])):
+            mask.append("_")
+            dels.append(i)
+            insertions.append(i)
+
         else:
             mask.append(1)
         print(f"Column {i}: Gap Percent: {gap_percent}%")
@@ -110,7 +117,8 @@ def munge(FILEPATH, DATASET, gap_threshold = 20):
 
     plt.legend(symbols)
     plt.savefig(hist_name)
-    print(f"Masked {len(dels)} positions with more gaps than the {gap_threshold}% gap threshold")
+    print(f"Masked {len(dels) - len(insertions)} positions with more gaps than the {gap_threshold}% gap threshold")
+    print(f"Masked {len(insertions)} positions with gaps under threshold that were insertions")
     print(f"{num_columns - len(dels)} positions unmasked")
 
     count = 0
