@@ -13,12 +13,9 @@ import utils.seqload as seqload
 def makeFasta(FILEPATH, DATASET):
     print("Beginning preprocessing.\nBeginning step 1: makeFasta...")
 
-    input_file = FILEPATH
-    output_dir = "./preprocessing/" + DATASET
-    os.makedirs(output_dir, exist_ok=True)
-    output_file = output_dir + "/" + DATASET + "_interpro.fa"
+    output_file = "./preprocessing/" + DATASET + "/interpro.fa"
     
-    AlignIO.convert(input_file, "stockholm", output_file, "fasta")
+    AlignIO.convert(FILEPATH, "stockholm", output_file, "fasta")
 
     print("FASTA file written to:", output_file)
     return output_file
@@ -46,6 +43,7 @@ def munge(FILEPATH, DATASET, gap_threshold = 20):
     freqs = list(map(lambda i: np.unique(msa[:, i], return_counts=True), range(num_columns)))
     mask = []
     dels=[]
+    insertions=[]
     freqDicts = []    
     for i, freq in enumerate(freqs):
         freqDict = dict(zip(freq[0],freq[1]))
@@ -58,6 +56,12 @@ def munge(FILEPATH, DATASET, gap_threshold = 20):
         if gap_percent >= gap_threshold:
             mask.append("_")
             dels.append(i)
+
+        elif re.search('[a-z]', "".join([*freqDict])):
+            mask.append("_")
+            dels.append(i)
+            insertions.append(i)
+
         else:
             mask.append(1)
         print(f"Column {i}: Gap Percent: {gap_percent}%")
@@ -65,8 +69,8 @@ def munge(FILEPATH, DATASET, gap_threshold = 20):
     mask = np.asarray(mask)
     msa = np.delete(msa,dels,axis=1)
     print(mask)
-    open(mask_name, 'w')
-    np.save(mask_name, mask)
+    with open(mask_name, 'w') as mask_file:
+        np.save(mask_name, mask)
 
     symbols = ['G','A','V','P','M','L','I','F','W','C','S','T','Y','H','R','K','Q','N','D','E','-']
     a_color = { 
@@ -110,7 +114,8 @@ def munge(FILEPATH, DATASET, gap_threshold = 20):
 
     plt.legend(symbols)
     plt.savefig(hist_name)
-    print(f"Masked {len(dels)} positions with more gaps than the {gap_threshold}% gap threshold")
+    print(f"Masked {len(dels) - len(insertions)} positions with more gaps than the {gap_threshold}% gap threshold")
+    print(f"Masked {len(insertions)} positions with gaps under threshold that were insertions")
     print(f"{num_columns - len(dels)} positions unmasked")
 
     count = 0
@@ -145,6 +150,7 @@ def filterMSA(FILEPATH, DATASET, deg_similarity):
     print(f"length of each sequence: {alignment_length} amino acids")
 
     sampling_array = np.array([list(str(record.seq)) for record in input_alignment])
+    in_seq_n = sampling_array.shape[0]
     out_seqs = []
     while sampling_array.shape[0] != 0:
         ind = randint(sampling_array.shape[0])
@@ -154,7 +160,8 @@ def filterMSA(FILEPATH, DATASET, deg_similarity):
     with open(output_file, 'w') as fp:
         for line in out_seqs:
             fp.write(line + "\n")
-
+    print(f"{len(out_seqs)} sequences kept with < {round(deg_similarity * 100)}% identity.")
+    print(f"{len(out_seqs) - in_seq_n} sequences filtered for similarity")
     print("Filtering complete. saved to:", output_file)
     return output_file
 
