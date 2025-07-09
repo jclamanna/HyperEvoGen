@@ -110,12 +110,8 @@ def main():
 
         #Regex to get the model name, train/val ratios, and curvature value from the filename of the model checkpoint
         version = results_save_dir[-2]
-
-        if args.dataset_name:
-                data_name = args.dataset_name
-        else:
-            data_name = re.search(r"(?<=ProGenAT-)([A-Za-z\d]+)", version)
-            data_name = str(data_name.group(0))
+        data_name = re.search(r"(?<=ProGenAT-)([A-Za-z\d]+)", version)
+        data_name = str(data_name.group(0))
         print(data_name)
 
         curvature = re.search(r"(?<=-Curv)([\d.]+)", version)

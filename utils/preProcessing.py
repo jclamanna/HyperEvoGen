@@ -150,6 +150,7 @@ def filterMSA(FILEPATH, DATASET, deg_similarity):
     print(f"length of each sequence: {alignment_length} amino acids")
 
     sampling_array = np.array([list(str(record.seq)) for record in input_alignment])
+    in_seq_n = sampling_array.shape[0]
     out_seqs = []
     while sampling_array.shape[0] != 0:
         ind = randint(sampling_array.shape[0])
@@ -159,7 +160,8 @@ def filterMSA(FILEPATH, DATASET, deg_similarity):
     with open(output_file, 'w') as fp:
         for line in out_seqs:
             fp.write(line + "\n")
-
+    print(f"{len(out_seqs)} sequences kept with < {round(deg_similarity * 100)}% identity.")
+    print(f"{len(out_seqs) - in_seq_n} sequences filtered for similarity")
     print("Filtering complete. saved to:", output_file)
     return output_file
 
