@@ -161,7 +161,7 @@ def filterMSA(FILEPATH, DATASET, deg_similarity):
         for line in out_seqs:
             fp.write(line + "\n")
     print(f"{len(out_seqs)} sequences kept with < {round(deg_similarity * 100)}% identity.")
-    print(f"{len(out_seqs) - in_seq_n} sequences filtered for similarity")
+    print(f"{in_seq_n - len(out_seqs)} sequences filtered out for similarity")
     print("Filtering complete. saved to:", output_file)
     return output_file
 
