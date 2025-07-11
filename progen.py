@@ -29,8 +29,10 @@ def main():
 
     if args.version == 4.8:
         from ProGenAT_v4_80 import ProGenAT
-    else:
+    elif args.version == 4.96:
         from ProGenAT_v4_96 import ProGenAT
+    elif args.version == 4.98:
+        from ProGenAT_v4_98 import ProGenAT
 
     # Constants
     ALPHA = "-ACDEFGHIKLMNPQRSTVWY"
