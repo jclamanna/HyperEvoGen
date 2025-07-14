@@ -74,14 +74,13 @@ def main():
                 else 20
             mask = munge(msa_file, data_name, gap_threshold=threshold)
             filtered = filterMSA(mask, data_name, args.deg_similarity)
+            train_ratio = args.train_ratio
+            val_ratio = args.val_ratio
+            test_ratio = round(1-train_ratio-val_ratio, 2)
+            ttv(filtered, data_name, train_ratio, test_ratio, val_ratio)
     
         curvature = args.curvature
         lat_dim = args.latent_dim
-
-        train_ratio = args.train_ratio
-        val_ratio = args.val_ratio
-        test_ratio = round(1-train_ratio-val_ratio, 2)
-        ttv(filtered, data_name, train_ratio, test_ratio, val_ratio)
 
         train_path = "preprocessing/"+data_name+ "/train_" + data_name + "_split" + str(args.train_ratio)
         val_path = "preprocessing/"+data_name+ "/val_" + data_name + "_split" + str(args.val_ratio)

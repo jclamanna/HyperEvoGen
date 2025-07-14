@@ -278,7 +278,7 @@ class ProGenAT(L.LightningModule):
         self.save_hyperparameters()
 
 
-    def euclidian_distance(self, u):
+    def euclidean_distance(self, u):
         u_flat = u.view(u.shape[0], -1)
         return torch.cdist(u_flat, u_flat, 2)
     
@@ -353,7 +353,7 @@ class ProGenAT(L.LightningModule):
         input, target_seq = batch
         batch_size = input.shape[0]
         vae_optimizer, gan_optimizer = self.optimizers()
-        euclidian_distances = self.pairwise_distances(input, self.pairwise_hamming_distance)
+        euclidean_distances = self.pairwise_distances(input, self.pairwise_hamming_distance)
         # Backward pass
         gan_optimizer.zero_grad()
 
@@ -394,9 +394,9 @@ class ProGenAT(L.LightningModule):
             
             # Ensure distances are non-negative
             embedding_distances = torch.relu(embedding_distances)
-            patristic_distances = torch.relu(patristic_distances)
+            euclidean_distances = torch.relu(euclidean_distances)
 
-            dist_loss = self.correlation_loss(embedding_distances, patristic_distances)
+            dist_loss = self.correlation_loss(embedding_distances, euclidean_distances)
             self.manual_backward(loss_vae+covars_loss+dist_loss)
             vae_optimizer.step()
     
@@ -419,7 +419,7 @@ class ProGenAT(L.LightningModule):
         batch_size = input.shape[0]
         real_label = torch.ones((batch_size, 1), device=self.device)
         fake_label = torch.zeros((batch_size, 1), device=self.device)
-        euclidian_distances = self.pairwise_distances(input, self.pairwise_hamming_distance)
+        euclidean_distances = self.pairwise_distances(input, self.pairwise_hamming_distance)
         with torch.no_grad():
             outputs = self(input)
             # GAN Forward Discriminator
@@ -441,9 +441,9 @@ class ProGenAT(L.LightningModule):
 
             # Ensure distances are non-negative
             embedding_distances = torch.relu(embedding_distances)
-            euclidian_distances = torch.relu(euclidian_distances)
+            euclidean_distances = torch.relu(euclidean_distances)
 
-            dist_loss = self.correlation_loss(embedding_distances, euclidian_distances)
+            dist_loss = self.correlation_loss(embedding_distances, euclidean_distances)
             covars_loss = self.compute_cov_loss(target_seq, outputs.recon_x)
             acc = self.accuracy_mc_fn(torch.argmax(outputs.recon_x, dim=-1),
                                 torch.argmax(target_seq, dim=-1))
