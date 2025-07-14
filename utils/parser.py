@@ -70,7 +70,7 @@ def progen_args():
     parser.add_argument("-bs", "--batch_size", type=int, default=400,
                     help="Specify the batch size")
     
-    parser.add_argument("-dt", "--pdist_theshold", type=float, default=0.3,
+    parser.add_argument("-dt", "--pdist_threshold", type=float, default=0.3,
                     help="For v4.98 only, specify the distance cuttoff for the correlation loss")
 
     parser.add_argument("-pd", "--pat_dist", action="store_true", 
