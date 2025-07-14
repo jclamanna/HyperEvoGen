@@ -14,8 +14,6 @@ def progen_args():
     group.add_argument("-l", "--load",  default=False, 
                        help="Loads a trained model checkpoint at specified path.")
 
-    # group.add_argument("-t", "--train", action="store_true", 
-    #                    help="Train a new model. Use -ts and -vs to specify training and validation set")
     group.add_argument("-t", "--train", default=False, 
                          help="Train a new model by providing a path to an interpro alignment file.")
     
