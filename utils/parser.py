@@ -2,7 +2,7 @@ import argparse
 
 def progen_args():
     parser = argparse.ArgumentParser()
-    parser.add_argument("-v", "--version", type=float, choices=[4.8, 4.96, 4.98], default=4.8,
+    parser.add_argument("-v", "--version", type=float, choices=[4.8, 4.96, 4.98], default=4.98,
                     help="Choose between model version 4.8,4.96,4.98")
     
     parser.add_argument("-o", "--output", default='./results',
