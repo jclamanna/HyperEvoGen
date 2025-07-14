@@ -17,8 +17,8 @@ def train(args, data_name, train_seqs, val_seqs, seq_depth):
         from ProGenAT_v4_96 import MyDataModule, MetricTracker, ProGenAT
     elif args.version == 4.98:
         from ProGenAT_v4_98 import MyDataModule, MetricTracker, ProGenAT
-        P_DIST_THRESHOLD = args.pdist_threshold
-
+    
+    P_DIST_THRESHOLD = args.pdist_threshold
     SEQ_LEN = train_seqs.shape[-1]
 
     # Hyperparameters
