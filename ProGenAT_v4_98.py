@@ -353,7 +353,7 @@ class ProGenAT(L.LightningModule):
         input, target_seq = batch
         batch_size = input.shape[0]
         vae_optimizer, gan_optimizer = self.optimizers()
-        euclidian_distances = self.pairwise_distances(input, self.pairwise_hamming_distance)
+        patristic_distances = self.pairwise_distances(input, self.pairwise_hamming_distance)
         # Backward pass
         gan_optimizer.zero_grad()
 
