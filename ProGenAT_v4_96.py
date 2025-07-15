@@ -244,7 +244,8 @@ class ProGenAT(L.LightningModule):
                curvature=0.6,
                posterior='wrapped_normal',
                prior='riemannian_normal',
-               cov_loss_weight=1):
+               cov_loss_weight=1,
+               p_dist_threshold=0.1):
         
         super(ProGenAT, self).__init__()
         self.input_shape = input_shape

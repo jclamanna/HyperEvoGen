@@ -13,9 +13,12 @@ from utils.preProcessing import *
 def train(args, data_name, train_seqs, val_seqs, seq_depth):
     if args.version == 4.8:
         from ProGenAT_v4_80 import MyDataModule, MetricTracker, ProGenAT
-    else:
+    elif args.version == 4.96:
         from ProGenAT_v4_96 import MyDataModule, MetricTracker, ProGenAT
-
+    elif args.version == 4.98:
+        from ProGenAT_v4_98 import MyDataModule, MetricTracker, ProGenAT
+    
+    P_DIST_THRESHOLD = args.pdist_threshold
     SEQ_LEN = train_seqs.shape[-1]
 
     # Hyperparameters
@@ -58,6 +61,7 @@ def train(args, data_name, train_seqs, val_seqs, seq_depth):
         posterior=POSTERIOR,
         prior=PRIOR,
         cov_loss_weight=COV_LOSS_WEIGHT,
+        p_dist_threshold=P_DIST_THRESHOLD
     )
 
     trainer = L.Trainer(
