@@ -77,7 +77,7 @@ def main():
                 msa_file = makeFasta(msa_file, data_name)
             threshold = args.gap_threshold if (args.gap_threshold and args.gap_threshold < 100)\
                 else 20
-            mask = munge(msa_file, data_name, gap_threshold=threshold)
+            mask = munge(msa_file, data_name, gap_threshold=threshold, sweep_fragments=args.sweep_fragments)
             filtered = filterMSA(mask, data_name, args.deg_similarity)
             ttv(filtered, data_name, train_ratio, test_ratio, val_ratio)
     
