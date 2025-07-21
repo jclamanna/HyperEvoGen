@@ -86,4 +86,17 @@ def progen_args():
     parser.add_argument("-td", "--tree_depth", type=int, default=4,
                     help="Specify the tree depth for metrics calculation")
     
+    #ASR
+    parser.add_argument("-asr", "--ancestral_seq_recon", type=str,default=None, 
+                        help='Path for fasta containing tip sequences for ancestral sequence reconstruction.')
+    
+    parser.add_argument("-exp","--exponent", action="store_true",
+                        help='Apply the exponential function to the embedding distances when running ASR')
+   
+    parser.add_argument("-m", "--mixture", nargs="*", type=float, default=[10,0.4,0.2],
+    help="Tweak the mixture between hamming and embedding distance. Mixture is created using a" \
+    "sigmoid. You may provide: a b window ; where a is the slope of the sigmoid cutoff," \
+    " b is the p-dist mixture cutoff, and the window refers to size of the of the window around" \
+    "the cuttoff to average over and scale the distances by."
+)
     return parser.parse_args()
