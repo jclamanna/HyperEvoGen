@@ -75,9 +75,9 @@ def munge(FILEPATH, DATASET, gap_threshold = 20, sweep_fragments = False):
     mask = np.asarray(mask)
     msa = np.delete(msa,dels + insertions,axis=1)
     print(mask)
-    print(f"The mask covers {np.char.count(mask,"_")} positions and is {len(mask)} long.")
-    if len(mask) != len(msa[0,:]):
-        print(f"WARNING! The final MSA has a length of {len(msa[0,:])} and the mask has a length of {len(mask)}")
+    print(f"The mask covers {np.char.count(mask,'_')} positions and is {len(mask)-1} positions long.")
+    if len(mask) != num_columns:
+        print(f"WARNING! The final MSA has a length of {num_columns} and the mask has a length of {len(mask)}")
         print("You messed up. Don't use this!")
         
     np.save(mask_name, mask)
