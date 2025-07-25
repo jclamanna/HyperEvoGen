@@ -121,6 +121,7 @@ def munge(FILEPATH, DATASET, gap_threshold = 20, sweep_fragments = False):
     for s in symbols:
         ax.bar(xLabels, plotDict[s], width=0.75, bottom = bot, color=a_color[s])
         bot += np.array(plotDict[s])
+    ax.hlines(y=100-gap_threshold, color='r', linestyle='-', xmin=0, xmax = num_columns)
 
     plt.legend(symbols)
     plt.savefig(hist_name)
