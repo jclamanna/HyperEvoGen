@@ -14,14 +14,17 @@ import datashader.transfer_functions as tf
 from datashader import reductions as rd
 from datashader.utils import export_image
 from collections import Counter
-
+import cupy as cp
 import random
 from collections import Counter
+import dendropy
+import torch
+
 
 from pythae.samplers import GaussianMixtureSampler, GaussianMixtureSamplerConfig
 
 import biotite.sequence.phylo as phylo
-from Bio import Phylo
+from Bio import Phylo, SeqIO
 from io import StringIO
 
 def pairwise_hamming_distance_v2(points):
@@ -36,36 +39,33 @@ def pairwise_hamming_distance_v2(points):
     
     return distance_matrix
 
-# def poincare_distance(u, v, c=1.0):
-#     """
-#     Calculate Riemannian distance in the Poincaré ball model.
-#     Handles numerical stability issues.
-#     """
-#     uv_norm_sq = np.linalg.norm(u - v) ** 2
-#     u_norm_sq = np.linalg.norm(u) ** 2
-#     v_norm_sq = np.linalg.norm(v) ** 2
-#     numerator = 2 * c * uv_norm_sq
-#     denominator = (1 - c * u_norm_sq) * (1 - c * v_norm_sq)
-#     return np.arccosh(1 + numerator / denominator)
+def poincare_distance_gpu(x, y, curvature=None):
+    norm_x = cp.linalg.norm(x)
+    norm_y = cp.linalg.norm(y)
+    norm_diff = cp.linalg.norm(x - y)
+    
+    denom = (1.0 - norm_x ** 2) * (1.0 - norm_y ** 2)
+    if denom <= 0:
+        return cp.inf
+    arg = 1 + 2 * (norm_diff ** 2) / denom
+    return cp.arccosh(arg)
 
-# def poincare_distance(u, v, curvature=-1.0):
-#     # Compute the norms of the points
-#     norm_u = np.linalg.norm(u)
-#     norm_v = np.linalg.norm(v)
-    
-#     # Compute the difference between the points
-#     diff_uv = np.linalg.norm(u - v)
-    
-#     # Ensure curvature is negative for hyperbolic space
-#     if curvature >= 0:
-#         raise ValueError("Curvature must be negative for the Poincaré ball model.")
+def distance_matrix_hyperbolic_gpu(points, curvature=None):
+    """Compute pairwise Poincaré distances using CuPy for speed."""
+    points_cp = cp.asarray(points)
+    num_points = points_cp.shape[0]
+    distance_matrix = cp.zeros((num_points, num_points), dtype=cp.float32)
 
-#     # Compute the distance using the Poincaré ball distance formula
-#     numerator = 2 * np.sqrt(-curvature) * diff_uv
-#     denominator = (1 - curvature * norm_u**2) * (1 - curvature * norm_v**2)
-#     distance = np.arctanh(numerator / denominator) / np.sqrt(-curvature)
-    
-#     return distance
+    for i in tqdm(range(num_points), desc="Computing distance matrix"):
+        pi = points_cp[i]
+        for j in range(i + 1, num_points):
+            pj = points_cp[j]
+            d = poincare_distance_gpu(pi, pj, curvature)
+            distance_matrix[i, j] = d
+            distance_matrix[j, i] = d
+
+    distance_matrix /= cp.max(distance_matrix)
+    return cp.asnumpy(distance_matrix)
 def poincare_distance(u, v, c=1.0):
     # Ensure curvature is positive for clarity (since hyperbolic space implies negative curvature)
     if c <= 0:
@@ -374,6 +374,7 @@ def generate_sequences(num_samples, alpha, results_save_dir, trained_model, trai
 
 #     with open(results_save_dir+f"/indep", "w") as fout:
 #       fout.write("\n".join(seq_list))
+
 def parse_file(file_path):
     """Parse the file to extract protein sequences."""
     with open(file_path, 'r') as file:
@@ -434,3 +435,165 @@ def download_pfam_msa(pfam_id, alignment_type="full"):
     else:
         print(f"Error retrieving MSA: {response.status_code} - {response.text}")
         exit(1)
+
+def sequence_to_numeric_array(seq, alphabet):
+    # Create mapping from character to index
+    char_to_idx = {char: i for i, char in enumerate(alphabet)}
+    try:
+        return np.array([char_to_idx[c] for c in seq], dtype=np.int64)
+    except KeyError as e:
+        raise ValueError(f"Character {e} in sequence not found in alphabet {alphabet}")
+
+def decode_sequence(seq,alpha):
+    newSeq=""
+    for num in seq:
+        newSeq+=alpha[num]    
+    return newSeq
+
+def load_fasta(fasta_path, alphabet):
+    sequences = []
+    labels = []
+    tip_dict = {}
+
+    for i, record in enumerate(SeqIO.parse(fasta_path, "fasta")):
+        label = record.id
+        sequences.append(sequence_to_numeric_array(str(record.seq),alphabet))
+        labels.append(label)
+        tip_dict[label] = str(record.seq)
+
+    return sequences, labels, tip_dict
+
+def save_annotated_sequences_to_fasta(tree, annotation_key, output_fasta):
+    with open(output_fasta, "w") as out_fp:
+        for node in tree.postorder_node_iter():
+            if node == tree.seed_node:
+                print("\n\nROOT:")
+            sequence = node.annotations.get_value(annotation_key)
+            label = node.label
+            if label and sequence:
+                out_fp.write(f">{label}\n{sequence}\n")
+                
+def normalize_tree_labels(tree):
+    for node in tree.nodes():
+        if node.is_leaf():
+            if node.taxon and node.taxon.label:
+                node.taxon.label = node.taxon.label.replace(" ", "_")
+        else:
+            if node.label:
+                node.label = node.label.replace(" ", "_")
+
+def attach_sequences_by_name(tree, sequence_dict, anno):
+    normalize_tree_labels(tree)
+    for node in tree.nodes():
+        label = node.taxon.label if node.is_leaf() else node.label
+        if label and label in sequence_dict:
+                node.annotations.add_new(anno, sequence_dict[label])
+
+def get_or_compute_distance_matrices(sequences, tip_seqs_oh, curvature, sampling_name, base_path):
+    # File paths
+    embedding_path = os.path.join(base_path, f"{sampling_name}_embedding.npy")
+    hamming_path = os.path.join(base_path, f"{sampling_name}_hamming.npy")
+    
+    # Load or compute embedding matrix
+    if os.path.exists(embedding_path):
+        distance_matrix_e = np.load(embedding_path)
+    else:
+        distance_matrix_e = distance_matrix_hyperbolic_gpu(sequences, curvature)
+        np.save(embedding_path, distance_matrix_e)
+
+    # Load or compute hamming matrix
+    if os.path.exists(hamming_path):
+        distance_matrix_h = np.load(hamming_path)
+    else:
+        distance_matrix_h = pairwise_hamming_distance_v2(tip_seqs_oh)
+        np.save(hamming_path, distance_matrix_h)
+
+    return distance_matrix_e, distance_matrix_h
+
+def compute_hybrid_distance_matrix(hamming_matrix, embedding_matrix, seq_length,
+                                                  a, b, window):
+    # Normalize Hamming to p-distance
+    p_distance = hamming_matrix / seq_length
+
+    #Define bounds for scaling
+    lower_bound = b - window
+    upper_bound = b + window
+
+    mask = (p_distance >= lower_bound) & (p_distance <= upper_bound)
+    e_vals_window = embedding_matrix[mask]
+    window_mean_embedding = np.mean(e_vals_window)
+    scaled_embedding = (embedding_matrix / window_mean_embedding) * b
+    sigmoid_weights = 1 / (1 + np.exp(a * (p_distance - b)))
+
+    hybrid_matrix = (1 - sigmoid_weights) * p_distance + sigmoid_weights * scaled_embedding
+   
+    return hybrid_matrix, window_mean_embedding
+
+def construct_dendropy_tree(taxa, path, sampling_name):
+    # taxa = dendropy.TaxonNamespace(labels)
+    # Create the distance matrix object
+    with open(f"{path}/dmat{sampling_name}.csv") as src:
+        pdm = dendropy.PhylogeneticDistanceMatrix.from_csv(
+            src,
+            taxa,
+            is_first_row_column_names = False,
+            is_first_column_row_names = False,
+            delimiter=","
+        )
+    # Build the Neighbor Joining tree
+    tree = pdm.nj_tree()
+    tree.taxon_namespace = taxa
+    return tree
+
+def reconstruct_nj(tree, ONE_HOT, alpha, trained_model, device):
+    c=0
+    for node in tree.postorder_node_iter():
+        if not node.is_leaf():
+            if node.label == None:
+                node.label = f"Inner{c}"
+                c+=1
+            children = node.child_nodes()
+            if len(children) < 2:
+                raise ValueError(f"Node {node.label} has fewer than 2 children.")
+            elif len(children) > 2:
+                if node == tree.seed_node:
+                    print(f"[Info] Root node has {len(children)} children — continuing")
+                    # continue
+                else:
+                    raise ValueError(f"Node {node.label} has {len(children)} children (expected 2)")
+
+            seqs = []
+            for child in children:
+                if child.is_leaf():
+                    seq = child.annotations.get_value("original_sequence")
+                else:
+                    seq = child.annotations.get_value("reconstructed_sequence")
+                
+                if not seq:
+                    raise ValueError(f"Missing sequence for {child.taxon.label}, child of node {node.label}")
+                
+                seqs.append(seq)
+
+            # Encode all
+            encoded = [sequence_to_numeric_array(s,alpha) for s in seqs]
+
+            # Iteratively interpolate
+            ancestor_encoded = encoded[0]
+            for next_encoded in encoded[1:]:
+                pair = np.asarray([ancestor_encoded, next_encoded])
+                pair_oh = ONE_HOT[pair]
+                pair_tensor = torch.from_numpy(pair_oh).to(device=device, dtype=torch.float32)
+
+                output = trained_model.interpolate(
+                    pair_tensor[0].unsqueeze(0),
+                    pair_tensor[1].unsqueeze(0),
+                    granularity=100
+                ).detach().cpu().numpy()
+                ancestor_encoded = np.argmax(output, axis=-1)[0][49]  # shape: [L]
+            
+            # Decode final ancestor
+            ancestor_str = decode_sequence(ancestor_encoded, alpha)
+            node.annotations.add_new("reconstructed_sequence", ancestor_str)
+
+    return tree
+
