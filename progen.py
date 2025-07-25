@@ -126,8 +126,11 @@ def main():
 
         #Regex to get the model name, train/val ratios, and curvature value from the filename of the model checkpoint
         version = results_save_dir[-2]
-        data_name = re.search(r"(?<=ProGenAT-)([A-Za-z\d]+)", version)
-        data_name = str(data_name.group(0))
+        if not args.dataset_name:
+            data_name = re.search(r"(?<=ProGenAT-)([A-Za-z\d]+)", version)
+            data_name = str(data_name.group(0))
+        else:
+            data_name = args.dataset_name
         print(data_name)
 
         curvature = re.search(r"(?<=-Curv)([\d.]+)", version)
@@ -142,7 +145,7 @@ def main():
         val_ratio = re.search(r"(?<=-VR)([\d.]+)", version)
         val_ratio = float(val_ratio.group(0))
 
-        test_ratio = 1-train_ratio-val_ratio
+        test_ratio = round(1-train_ratio-val_ratio,2)
 
         #Gets path to metric results by removing /checkpoint and checkpoint filename from path 
         del results_save_dir[-3]
