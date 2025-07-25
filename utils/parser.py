@@ -35,6 +35,9 @@ def progen_args():
     parser.add_argument("-s", "--sequences", default=False,
                     help="Specify path to a file of sequences to pass to model training")
     
+    parser.add_argument("--sweep_fragments", action="store_true",
+                    help="Attempt to sweep fragmentary sequences before munging columns by gap %. Assumes hmmer alignment and lowercase on insertions.")
+    
     parser.add_argument("-gap", "--gap_threshold", type=int, default=20,
                     help="Specify the maximum percentage of gaps allowed for a column to be passed through preprocessing")
     
