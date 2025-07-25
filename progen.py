@@ -63,25 +63,26 @@ def main():
         if args.train_ratio + args.val_ratio > 1.0:
             print("ERROR: sum of train and val ratios is greater than 1")
             exit(1)
+
+        train_ratio = args.train_ratio
+        val_ratio = args.val_ratio
+        test_ratio = round(1-train_ratio-val_ratio, 2)
         
         output_dir = "./preprocessing/" + data_name
         os.makedirs(output_dir, exist_ok=True)
+
         
         if not args.no_preproc:
             if not args.fasta:
                 msa_file = makeFasta(msa_file, data_name)
             threshold = args.gap_threshold if (args.gap_threshold and args.gap_threshold < 100)\
                 else 20
-            mask = munge(msa_file, data_name, gap_threshold=threshold)
+            mask = munge(msa_file, data_name, gap_threshold=threshold, sweep_fragments=args.sweep_fragments)
             filtered = filterMSA(mask, data_name, args.deg_similarity)
+            ttv(filtered, data_name, train_ratio, test_ratio, val_ratio)
     
         curvature = args.curvature
         lat_dim = args.latent_dim
-
-        train_ratio = args.train_ratio
-        val_ratio = args.val_ratio
-        test_ratio = round(1-train_ratio-val_ratio, 2)
-        ttv(filtered, data_name, train_ratio, test_ratio, val_ratio)
 
         train_path = "preprocessing/"+data_name+ "/train_" + data_name + "_split" + str(args.train_ratio)
         val_path = "preprocessing/"+data_name+ "/val_" + data_name + "_split" + str(args.val_ratio)

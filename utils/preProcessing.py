@@ -7,6 +7,7 @@ import matplotlib.pyplot as plt
 from numpy.random import randint
 from Bio import SeqIO, AlignIO
 import utils.seqload as seqload
+from utils.seqFilterTools import getWholeSeqIndexes
 
 # STEP 1
 # This function converts an interpro database file (Stockholm format) into a FASTA file
@@ -22,7 +23,7 @@ def makeFasta(FILEPATH, DATASET):
 
 # STEP 2
 # This function condenses sequences from a FASTA file and outputs a new FASTA file (removes gaps)
-def munge(FILEPATH, DATASET, gap_threshold = 20):
+def munge(FILEPATH, DATASET, gap_threshold = 20, sweep_fragments = False):
     print("\nBeginning step 2: munge...\n")
     # Read the MSA file using AlignIO
     fig, ax = plt.subplots()
@@ -34,9 +35,15 @@ def munge(FILEPATH, DATASET, gap_threshold = 20):
     fig.set_figwidth(200)
     
     # Convert the MSA to a numpy ndarray
-    msa = np.array([list(rec) for rec in alignment])
+    msa = np.array([list(record) for record in alignment])
+    seq_ids = np.array([record.id for record in alignment])
 
-    # Get the number of columns in the MSA
+    if(sweep_fragments):
+        held_seqs = getWholeSeqIndexes(msa)
+        print(f"Cutting {len(seq_ids) - len(held_seqs)} sequences as probable fragments. Keeping {len(held_seqs)}.")
+        msa = msa[held_seqs,:]
+        seq_ids = seq_ids[held_seqs]
+
     num_columns = msa.shape[1]
     num_rows = msa.shape[0]
 
@@ -59,7 +66,6 @@ def munge(FILEPATH, DATASET, gap_threshold = 20):
 
         elif re.search('[a-z]', "".join([*freqDict])):
             mask.append("_")
-            dels.append(i)
             insertions.append(i)
 
         else:
@@ -67,10 +73,14 @@ def munge(FILEPATH, DATASET, gap_threshold = 20):
         print(f"Column {i}: Gap Percent: {gap_percent}%")
 
     mask = np.asarray(mask)
-    msa = np.delete(msa,dels,axis=1)
+    msa = np.delete(msa,dels + insertions,axis=1)
     print(mask)
-    with open(mask_name, 'w') as mask_file:
-        np.save(mask_name, mask)
+    print(f"The mask covers {np.char.count(mask,'_')} positions and is {len(mask)-1} positions long.")
+    if len(mask) != num_columns:
+        print(f"WARNING! The final MSA has a length of {num_columns} and the mask has a length of {len(mask)}")
+        print("You messed up. Don't use this!")
+        
+    np.save(mask_name, mask)
 
     symbols = ['G','A','V','P','M','L','I','F','W','C','S','T','Y','H','R','K','Q','N','D','E','-']
     a_color = { 
@@ -111,27 +121,34 @@ def munge(FILEPATH, DATASET, gap_threshold = 20):
     for s in symbols:
         ax.bar(xLabels, plotDict[s], width=0.75, bottom = bot, color=a_color[s])
         bot += np.array(plotDict[s])
+    ax.hlines(y=100-gap_threshold, color='r', linestyle='-', xmin=0, xmax = num_columns)
 
     plt.legend(symbols)
     plt.savefig(hist_name)
+
     print(f"Masked {len(dels) - len(insertions)} positions with more gaps than the {gap_threshold}% gap threshold")
     print(f"Masked {len(insertions)} positions with gaps under threshold that were insertions")
     print(f"{num_columns - len(dels)} positions unmasked")
 
-    count = 0
+    munged_gaps = []
+    passed_gaps = []
+
     with open(out_name, "w") as fp:
-        for i, record in enumerate(alignment):
+        for i in range(0,msa.shape[0]):
             out_str=""
             for char in msa[i]:
                 out_str += char
             if "----------" in out_str or "X" in out_str or "Z" in out_str or "B" in out_str:
-                count+=1
+                munged_gaps.append(out_str.count("-")/len(out_str))
                 continue
-            fp.write(">"+record.id+"\n")
+            passed_gaps.append(out_str.count("-")/len(out_str))
+            fp.write(">"+seq_ids[i]+"\n")
             fp.write(out_str)
             fp.write('\n')
-        
-    print("Sequences removed:", count)
+
+    
+    print(f"Sequences removed: {len(munged_gaps)}")
+    print(f"sequences remaining: {len(passed_gaps)}" )
     print("Munge complete. Saved to:", out_name)
     return out_name
 
@@ -160,7 +177,7 @@ def filterMSA(FILEPATH, DATASET, deg_similarity):
     with open(output_file, 'w') as fp:
         for line in out_seqs:
             fp.write(line + "\n")
-    print(f"{len(out_seqs)} sequences kept with < {round(deg_similarity * 100)}% identity.")
+    print(f"{len(out_seqs)} sequences kept with < {100 - round(deg_similarity * 100)}% identity to each other sequence.")
     print(f"{in_seq_n - len(out_seqs)} sequences filtered out for similarity")
     print("Filtering complete. saved to:", output_file)
     return output_file
