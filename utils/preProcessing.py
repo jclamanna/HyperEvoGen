@@ -116,11 +116,12 @@ def munge(FILEPATH, DATASET, gap_threshold = 20, sweep_fragments = False):
 
     xLabels = range(1,num_columns+1)
     bot = np.zeros(num_columns)
-    bot = np.array([plotDict[s] for s in symbols]) 
     for s in symbols:
-        ax.bar(xLabels, plotDict[s], width=0.75, bottom = bot, color=a_color.get(s,"lightgrey"))
+        ax.bar(xLabels, plotDict[s], width=0.75, bottom = bot, color=a_color[s])
         bot += np.array(plotDict[s])
-        print(f"Processed array for symbol \'{s}\'")
+        print(f"plotted columns for symbol \'{s}\'")
+    #Fill in grey for all of the lowercase or other weird characters, for visual niceness.
+    ax.bar(xLabels, 100 - bot, width=0.75, bottom = bot, color="lightgrey")
     ax.hlines(y=100-gap_threshold, color='r', linestyle='-', xmin=0, xmax = num_columns)
 
     plt.legend(symbols)
