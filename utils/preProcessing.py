@@ -70,7 +70,7 @@ def munge(FILEPATH, DATASET, gap_threshold = 20, sweep_fragments = False):
 
         else:
             mask.append(1)
-        print(f"Column {i}: Gap Percent: {gap_percent}%")
+        print(f"Column {i}: Gap Percent: {round(gap_percent,2)}%")
 
     mask = np.asarray(mask)
     msa = np.delete(msa,dels + insertions,axis=1)
@@ -107,7 +107,6 @@ def munge(FILEPATH, DATASET, gap_threshold = 20, sweep_fragments = False):
         "-" : "lightgrey"
     }
     plotDict = dict((k, []) for k in symbols)
-
     for d in freqDicts:
         for s in symbols:
             try:
@@ -116,29 +115,27 @@ def munge(FILEPATH, DATASET, gap_threshold = 20, sweep_fragments = False):
                 plotDict[s].append(0)
 
     xLabels = range(1,num_columns+1)
-
     bot = np.zeros(num_columns)
+    bot = np.array([plotDict[s] for s in symbols]) 
     for s in symbols:
-        ax.bar(xLabels, plotDict[s], width=0.75, bottom = bot, color=a_color[s])
+        ax.bar(xLabels, plotDict[s], width=0.75, bottom = bot, color=a_color.get(s,"lightgrey"))
         bot += np.array(plotDict[s])
+        print(f"Processed array for symbol \'{s}\'")
     ax.hlines(y=100-gap_threshold, color='r', linestyle='-', xmin=0, xmax = num_columns)
 
     plt.legend(symbols)
     plt.savefig(hist_name)
-
     print(f"Masked {len(dels) - len(insertions)} positions with more gaps than the {gap_threshold}% gap threshold")
     print(f"Masked {len(insertions)} positions with gaps under threshold that were insertions")
     print(f"{num_columns - len(dels)} positions unmasked")
 
     munged_gaps = []
     passed_gaps = []
-
     with open(out_name, "w") as fp:
         for i in range(0,msa.shape[0]):
-            out_str=""
-            for char in msa[i]:
-                out_str += char
-            if "----------" in out_str or "X" in out_str or "Z" in out_str or "B" in out_str:
+            out_str="".join(msa[i])
+            seq_gap_pct = str.count(out_str,'-')/len(out_str)
+            if seq_gap_pct > 0.3 or "X" in out_str or "Z" in out_str or "B" in out_str:
                 munged_gaps.append(out_str.count("-")/len(out_str))
                 continue
             passed_gaps.append(out_str.count("-")/len(out_str))
