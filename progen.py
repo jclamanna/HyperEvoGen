@@ -298,28 +298,33 @@ def main():
         neighbor_joining(hyperbolic, results_save_dir, "neighbor_joining_hyperbolic")
         neighbor_joining(pairwise, results_save_dir, "neighbor_joining_pairwise")
 
-    if args.ancestral_seq_recon != None:
+    if args.ancestral_seq_recon:
         os.makedirs(results_save_dir+"/asr",exist_ok=True)
         os.makedirs(results_save_dir+"/asr/dendroDmats",exist_ok=True)
         os.makedirs(results_save_dir+"/asr/otherDmats",exist_ok=True)
         
         SAMPLING_NAME = args.ancestral_seq_recon.split("/")[-1].split(".")[0]
-        sequences, labels, tip_dict = load_fasta(args.ancestral_seq_recon, ALPHA)
         SEQ_LEN = len(sequences[0])
-        tip_seqs_oh = ONE_HOT[sequences]
-        tip_seqs_tensor = torch.from_numpy(tip_seqs_oh).to(device=device, dtype=torch.float32)
-        mu = trained_model.encoder(tip_seqs_tensor).embedding.cpu().detach().numpy()
-
-        distance_matrix_e, distance_matrix_h = get_or_compute_distance_matrices(mu,tip_seqs_oh,curvature,SAMPLING_NAME, results_save_dir+"/asr/otherDmats")
-        if args.exponent:
-            distance_matrix_e = np.exp(distance_matrix_e)
-        distance_matrix, a = compute_hybrid_distance_matrix(distance_matrix_h,distance_matrix_e,SEQ_LEN,
-                                                            a=args.mixture[0],b=args.mixture[1],window=args.mixture[2])
-        np.savetxt(f"{results_save_dir}/asr/dendroDmats/dmat{SAMPLING_NAME}.csv", distance_matrix, delimiter=",")
-        
+        sequences, labels, tip_dict = load_fasta(args.ancestral_seq_recon, ALPHA)
         taxon_namespace = dendropy.TaxonNamespace(labels)
+        
+        if args.newick:
+                generated_tree = dendropy.Tree.get(path=args.nwk, schema="newick", preserve_underscores = True, taxon_namespace=taxon_namespace)
+        else:
+            tip_seqs_oh = ONE_HOT[sequences]
+            tip_seqs_tensor = torch.from_numpy(tip_seqs_oh).to(device=device, dtype=torch.float32)
+            mu = trained_model.encoder(tip_seqs_tensor).embedding.cpu().detach().numpy()
 
-        generated_tree = construct_dendropy_tree(taxon_namespace, results_save_dir+"/asr/dendroDmats", SAMPLING_NAME)
+            distance_matrix_e, distance_matrix_h = get_or_compute_distance_matrices(mu,tip_seqs_oh,curvature,SAMPLING_NAME, results_save_dir+"/asr/otherDmats")
+            if args.exponent:
+                distance_matrix_e = np.exp(distance_matrix_e)
+            distance_matrix, a = compute_hybrid_distance_matrix(distance_matrix_h,distance_matrix_e,SEQ_LEN, a=args.mixture[0],b=args.mixture[1],window=args.mixture[2])
+            np.savetxt(f"{results_save_dir}/asr/dendroDmats/dmat{SAMPLING_NAME}.csv", distance_matrix, delimiter=",")
+            generated_tree = construct_dendropy_tree(taxon_namespace, results_save_dir+"/asr/dendroDmats", SAMPLING_NAME)
+
+        for idx, node in enumerate(generated_tree.internal_nodes()):
+                node.label = f"Internal_{idx}"
+                node.write_label = True
 
         generated_tree.write(path=f"{results_save_dir}/asr/dendro{SAMPLING_NAME}Tree.nwk", schema="newick",
                             suppress_rooting=True,
@@ -328,10 +333,6 @@ def main():
                             suppress_internal_node_labels=False,
                             suppress_leaf_node_labels=False)
         
-        for idx, node in enumerate(generated_tree.internal_nodes()):
-            node.label = f"Internal_{idx}"
-            node.write_label = True
-
         attach_sequences_by_name(generated_tree,tip_dict,"original_sequence")
         reconstruct_nj(generated_tree,ONE_HOT,ALPHA,trained_model,device)
         save_annotated_sequences_to_fasta(generated_tree,"reconstructed_sequence", f"{results_save_dir}/asr/{SAMPLING_NAME}_reconSeqs.fa")
