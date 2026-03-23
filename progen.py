@@ -132,6 +132,13 @@ def main():
         else:
             data_name = args.dataset_name
         print(data_name)
+        
+        train_path = "preprocessing/"+data_name+ "/train_" + data_name + "_split" + str(args.train_ratio)
+        val_path = "preprocessing/"+data_name+ "/val_" + data_name + "_split" + str(args.val_ratio)
+
+        # Read the data
+        train_seqs = loadSeqs(train_path)[0].astype("int64")
+        val_seqs = loadSeqs(val_path)[0].astype("int64")
 
         curvature = re.search(r"(?<=-Curv)([\d.]+)", version)
         curvature = float(curvature.group(0))
@@ -303,18 +310,44 @@ def main():
         os.makedirs(results_save_dir+"/asr/dendroDmats",exist_ok=True)
         os.makedirs(results_save_dir+"/asr/otherDmats",exist_ok=True)
         
+        DENSITY_K_GRAPH = 40
+        DENSITY_K_CAND = 400
+        DENSITY_BETA = 1.0
+        DENSITY_K = 50
+        ATTACH_K = 20
+
+
         SAMPLING_NAME = args.ancestral_seq_recon.split("/")[-1].split(".")[0]
         sequences, labels, tip_dict = load_fasta(args.ancestral_seq_recon, ALPHA)
-        SEQ_LEN = len(sequences[0])
+        SEQ_LEN = len(sequences[0])       
+        both = np.concatenate([train_seqs,val_seqs,sequences], axis=0)
+        both_oh = ONE_HOT[both]
+        both_tensor = torch.from_numpy(both_oh).to(device=device, dtype=torch.float32)
+        mu_both = trained_model.encoder(both_tensor).embedding.cpu().detach().numpy()
+
+        cache = build_density_graph_cache(
+            Z_ref=mu_both,
+            trained_model=trained_model,
+            curvature=curvature,
+            k_graph=DENSITY_K_GRAPH,
+            k_candidates=DENSITY_K_CAND,
+            beta=DENSITY_BETA,
+            density_k=DENSITY_K,
+            device=device,
+        )
         tip_seqs_oh = ONE_HOT[sequences]
-        tip_seqs_tensor = torch.from_numpy(tip_seqs_oh).to(device=device, dtype=torch.float32)
-        mu = trained_model.encoder(tip_seqs_tensor).embedding.cpu().detach().numpy()
+        tips_tensor = torch.from_numpy(tip_seqs_oh).to(device=device, dtype=torch.float32)
+        mu = trained_model.encoder(tips_tensor).embedding.cpu().detach().numpy()
 
         distance_matrix_e, distance_matrix_h = get_or_compute_distance_matrices(mu,tip_seqs_oh,curvature,SAMPLING_NAME, results_save_dir+"/asr/otherDmats")
-        if args.exponent:
-            distance_matrix_e = np.exp(distance_matrix_e)
-        distance_matrix, a = compute_hybrid_distance_matrix(distance_matrix_h,distance_matrix_e,SEQ_LEN,
-                                                            a=args.mixture[0],b=args.mixture[1],window=args.mixture[2])
+        if args.mixture:
+            if args.exponent:
+                distance_matrix_e = np.exp(distance_matrix_e)
+            distance_matrix, a = compute_hybrid_distance_matrix(distance_matrix_h,distance_matrix_e,SEQ_LEN,
+                                                            a=args.mixture_vals[0],b=args.mixture_vals[1],window=args.mixture_vals[2])
+        else:
+            distance_matrix = distance_matrix_e
+        
         np.savetxt(f"{results_save_dir}/asr/dendroDmats/dmat{SAMPLING_NAME}.csv", distance_matrix, delimiter=",")
         
         taxon_namespace = dendropy.TaxonNamespace(labels)
@@ -333,7 +366,15 @@ def main():
             node.write_label = True
 
         attach_sequences_by_name(generated_tree,tip_dict,"original_sequence")
-        reconstruct_nj(generated_tree,ONE_HOT,ALPHA,trained_model,device)
+        generated_tree = reconstruct_nj(
+            tree=generated_tree,
+            ONE_HOT=ONE_HOT,
+            alpha=ALPHA,
+            trained_model=trained_model,
+            device=device,
+            cache=cache,
+            attach_k=ATTACH_K,
+        )
         save_annotated_sequences_to_fasta(generated_tree,"reconstructed_sequence", f"{results_save_dir}/asr/{SAMPLING_NAME}_reconSeqs.fa")
 
 
