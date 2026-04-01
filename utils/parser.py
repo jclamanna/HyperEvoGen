@@ -95,8 +95,10 @@ def progen_args():
     
     parser.add_argument("-exp","--exponent", action="store_true",
                         help='Apply the exponential function to the embedding distances when running ASR')
-   
-    parser.add_argument("-m", "--mixture", nargs="*", type=float, default=[10,0.4,0.2],
+    
+    parser.add_argument("-m", "--mixture", action="store_true", help="Enable the mixture model")
+
+    parser.add_argument("-m_val", "--mixture_vals", nargs="*", type=float, default=[10,0.4,0.2],
     help="Tweak the mixture between hamming and embedding distance. Mixture is created using a" \
     "sigmoid. You may provide: a b window ; where a is the slope of the sigmoid cutoff," \
     " b is the p-dist mixture cutoff, and the window refers to size of the of the window around" \
