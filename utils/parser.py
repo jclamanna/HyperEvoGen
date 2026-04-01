@@ -93,6 +93,9 @@ def progen_args():
     parser.add_argument("-asr", "--ancestral_seq_recon", type=str,default=None, 
                         help='Path for fasta containing tip sequences for ancestral sequence reconstruction.')
     
+    parser.add_argument("-nwk", "--newick", type=str,default=None, 
+                        help='Path for Newick file containing tree to run ancestral sequence reconstruction along.')
+    
     parser.add_argument("-exp","--exponent", action="store_true",
                         help='Apply the exponential function to the embedding distances when running ASR')
     
