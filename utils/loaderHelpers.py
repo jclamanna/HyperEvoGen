@@ -19,6 +19,9 @@ import random
 from collections import Counter
 import dendropy
 import torch
+from sklearn.neighbors import NearestNeighbors
+from scipy.sparse import csr_matrix,bmat
+from scipy.sparse.csgraph import dijkstra
 
 
 from pythae.samplers import GaussianMixtureSampler, GaussianMixtureSamplerConfig
@@ -523,7 +526,7 @@ def compute_hybrid_distance_matrix(hamming_matrix, embedding_matrix, seq_length,
     e_vals_window = embedding_matrix[mask]
     window_mean_embedding = np.mean(e_vals_window)
     scaled_embedding = (embedding_matrix / window_mean_embedding) * b
-    sigmoid_weights = 1 / (1 + np.exp(a * (p_distance - b)))
+    sigmoid_weights = 1 / (1 + np.exp(-a * (p_distance - b)))
 
     hybrid_matrix = (1 - sigmoid_weights) * p_distance + sigmoid_weights * scaled_embedding
    
@@ -545,55 +548,242 @@ def construct_dendropy_tree(taxa, path, sampling_name):
     tree.taxon_namespace = taxa
     return tree
 
-def reconstruct_nj(tree, ONE_HOT, alpha, trained_model, device):
-    c=0
-    for node in tree.postorder_node_iter():
-        if not node.is_leaf():
-            if node.label == None:
-                node.label = f"Inner{c}"
-                c+=1
-            children = node.child_nodes()
-            if len(children) < 2:
-                raise ValueError(f"Node {node.label} has fewer than 2 children. Its descendents are: \n {node.leaf_nodes()}")
-            elif len(children) > 2:
-                if node == tree.seed_node:
-                    print(f"[Info] Root node has {len(children)} children — continuing")
-                    # continue
-                else:
-                    raise ValueError(f"Node {node.label} has {len(children)} children (expected 2)")
+def _estimate_logp_knn_radius(Z: np.ndarray, k: int = 50, eps: float = 1e-12) -> np.ndarray:
+    Z = np.asarray(Z, dtype=np.float32)
+    if len(Z) < 3:
+        return np.zeros((len(Z),), dtype=np.float32)
+    k = int(min(max(2, k), len(Z) - 1))
+    nn = NearestNeighbors(n_neighbors=k, metric="euclidean", n_jobs=-1)
+    nn.fit(Z)
+    d, _ = nn.kneighbors(Z, return_distance=True)
+    rk = np.maximum(d[:, -1], eps)
+    return (-np.log(rk)).astype(np.float32)
 
-            seqs = []
-            for child in children:
-                if child.is_leaf():
-                    seq = child.annotations.get_value("original_sequence")
-                else:
-                    seq = child.annotations.get_value("reconstructed_sequence")
-                
-                if not seq:
-                    raise ValueError(f"Missing sequence for {child.taxon.label}, child of node {node.label}")
-                
-                seqs.append(seq)
+def _proj_to_ball_curv(z: torch.Tensor, curvature: float, eps: float = 1e-5) -> torch.Tensor:
+    r = (1.0 - eps) / np.sqrt(curvature) if curvature > 0 else (1.0 - eps)
+    norm = torch.linalg.norm(z, dim=-1, keepdim=True).clamp_min(1e-12)
+    factor = torch.minimum(torch.ones_like(norm), (r / norm))
+    return z * factor
 
-            # Encode all
-            encoded = [sequence_to_numeric_array(s,alpha) for s in seqs]
+def _reconstruct_path_from_pred(pred: np.ndarray, src: int, tgt: int):
+    path = []
+    cur = int(tgt)
+    while cur != src and cur != -9999:
+        path.append(cur)
+        cur = int(pred[cur])
+    if cur == -9999:
+        return None
+    path.append(src)
+    return path[::-1]
 
-            # Iteratively interpolate
-            ancestor_encoded = encoded[0]
-            for next_encoded in encoded[1:]:
-                pair = np.asarray([ancestor_encoded, next_encoded])
-                pair_oh = ONE_HOT[pair]
-                pair_tensor = torch.from_numpy(pair_oh).to(device=device, dtype=torch.float32)
+def build_density_graph_cache(
+    Z_ref: np.ndarray,
+    trained_model,
+    curvature: float,
+    k_graph: int = 40,
+    k_candidates: int = 400,
+    beta: float = 1.0,
+    density_k: int = 50,
+    device: str | torch.device = "cpu",
+):
+    Z_ref = np.asarray(Z_ref, dtype=np.float32)
+    N, D = Z_ref.shape
+    if N < 3:
+        raise ValueError("Z_ref must have at least 3 points")
 
-                output = trained_model.interpolate(
-                    pair_tensor[0].unsqueeze(0),
-                    pair_tensor[1].unsqueeze(0),
-                    granularity=100
-                ).detach().cpu().numpy()
-                ancestor_encoded = np.argmax(output, axis=-1)[0][49]  # shape: [L]
-            
-            # Decode final ancestor
-            ancestor_str = decode_sequence(ancestor_encoded, alpha)
-            node.annotations.add_new("reconstructed_sequence", ancestor_str)
+    manifold = trained_model.encoder.manifold
+    logp = _estimate_logp_knn_radius(Z_ref, k=density_k)
+    logp_max = float(np.max(logp))
+
+    k_candidates = int(min(max(5, k_candidates), N))
+    cand_nn = NearestNeighbors(n_neighbors=k_candidates, metric="euclidean", n_jobs=-1)
+    cand_nn.fit(Z_ref)
+    _, cand_idx = cand_nn.kneighbors(Z_ref, return_distance=True)
+
+    k_graph = int(min(max(2, k_graph), N - 1))
+    rows, cols, data = [], [], []
+    Zt = torch.from_numpy(Z_ref).to(device=device)
+
+    with torch.no_grad():
+        for i in tqdm(range(N), desc="Building density-weighted kNN graph", unit="node"):
+            candidates = cand_idx[i]
+            candidates = candidates[candidates != i]
+            if candidates.size == 0:
+                continue
+
+            zi = Zt[i]
+            zj = Zt[candidates]
+            dist = manifold.dist(zi.unsqueeze(0), zj).squeeze(0)
+            dist = dist.detach().cpu().numpy().astype(np.float32)
+
+            order = np.argsort(dist)
+            top = candidates[order[:k_graph]]
+            topd = dist[order[:k_graph]]
+
+            avg_logp = 0.5 * (logp[i] + logp[top])
+            penalty = (logp_max - avg_logp)
+            w = topd + float(beta) * penalty
+            w = np.maximum(w, 1e-8).astype(np.float32)
+
+            rows.extend([i] * len(top))
+            cols.extend(top.tolist())
+            data.extend(w.tolist())
+
+    G = csr_matrix((data, (rows, cols)), shape=(N, N), dtype=np.float32)
+    G = G.maximum(G.transpose())
+    G.eliminate_zeros()
+
+    attach_nn = NearestNeighbors(n_neighbors=min(50, N), metric="euclidean", n_jobs=-1)
+    attach_nn.fit(Z_ref)
+
+    return {
+        "Z_ref": Z_ref,
+        "G": G,
+        "attach_nn": attach_nn,
+        "logp": logp,
+        "logp_max": logp_max,
+        "beta": float(beta),
+        "manifold": manifold,
+        "curvature": float(curvature),
+        "device": device,
+    }
+
+def encode_sequence(seq: str, alpha: str) -> np.ndarray:
+    aa_to_idx = {aa: idx for idx, aa in enumerate(alpha)}
+    return np.fromiter((aa_to_idx[ch] for ch in seq), dtype=np.int64, count=len(seq))
+
+
+def decode_sequence(seq_idx: np.ndarray, alpha: str) -> str:
+    return "".join(alpha[int(i)] for i in seq_idx)
+
+def density_aware_midpoint(zA: torch.Tensor, zB: torch.Tensor, cache: dict, k_attach: int = 20):
+    Z_ref = cache["Z_ref"]
+    G_ref = cache["G"]
+    attach_nn = cache["attach_nn"]
+    logp = cache["logp"]
+    logp_max = cache["logp_max"]
+    beta = cache["beta"]
+    manifold = cache["manifold"]
+    curvature = cache["curvature"]
+
+    device = zA.device
+    N, D = Z_ref.shape
+
+    zA_np = zA.detach().cpu().numpy().astype(np.float32).reshape(1, D)
+    zB_np = zB.detach().cpu().numpy().astype(np.float32).reshape(1, D)
+
+    k_attach = int(min(max(2, k_attach), N))
+    _, idxA = attach_nn.kneighbors(zA_np, n_neighbors=k_attach, return_distance=True)
+    _, idxB = attach_nn.kneighbors(zB_np, n_neighbors=k_attach, return_distance=True)
+    idxA = idxA[0]
+    idxB = idxB[0]
+
+    logpA = float(np.mean(logp[idxA]))
+    logpB = float(np.mean(logp[idxB]))
+
+    Zt = torch.from_numpy(Z_ref).to(device=device, dtype=zA.dtype)
+    src = N
+    tgt = N + 1
+
+    rows, cols, data = [], [], []
+
+    with torch.no_grad():
+        for j in idxA:
+            dj = float(manifold.dist(zA.unsqueeze(0), Zt[j].unsqueeze(0)).item())
+            avg = 0.5 * (logpA + float(logp[j]))
+            w = max(dj + beta * (logp_max - avg), 1e-8)
+            rows += [src, int(j)]
+            cols += [int(j), src]
+            data += [w, w]
+
+        for j in idxB:
+            dj = float(manifold.dist(zB.unsqueeze(0), Zt[j].unsqueeze(0)).item())
+            avg = 0.5 * (logpB + float(logp[j]))
+            w = max(dj + beta * (logp_max - avg), 1e-8)
+            rows += [tgt, int(j)]
+            cols += [int(j), tgt]
+            data += [w, w]
+
+    G_extra = csr_matrix((data, (rows, cols)), shape=(N + 2, N + 2), dtype=np.float32)
+
+    Zblock = csr_matrix((N, 2), dtype=np.float32)
+    Bblock = csr_matrix((2, N), dtype=np.float32)
+    Cblock = csr_matrix((2, 2), dtype=np.float32)
+
+    G_aug = bmat([[G_ref, Zblock], [Bblock, Cblock]], format="csr").astype(np.float32)
+    G_aug = G_aug + G_extra
+    G_aug.eliminate_zeros()
+
+    dist, pred = dijkstra(G_aug, directed=False, indices=src, return_predecessors=True)
+    if np.isinf(dist[tgt]):
+        return _proj_to_ball_curv(0.5 * (zA + zB), curvature=curvature)
+
+    path = _reconstruct_path_from_pred(pred, src, tgt)
+    if path is None or len(path) < 2:
+        return _proj_to_ball_curv(0.5 * (zA + zB), curvature=curvature)
+
+    def coord(node_id: int) -> torch.Tensor:
+        if node_id == src:
+            return zA
+        if node_id == tgt:
+            return zB
+        return Zt[node_id]
+
+    segL = []
+    with torch.no_grad():
+        for a, b in zip(path[:-1], path[1:]):
+            segL.append(float(manifold.dist(coord(a).unsqueeze(0), coord(b).unsqueeze(0)).item()))
+
+    total = float(np.sum(segL))
+    half = 0.5 * total
+
+    acc = 0.0
+    for a, b, Lseg in zip(path[:-1], path[1:], segL):
+        if acc + Lseg >= half:
+            t = (half - acc) / max(Lseg, 1e-12)
+            z_mid = (1.0 - t) * coord(a) + t * coord(b)
+            return _proj_to_ball_curv(z_mid, curvature=curvature)
+        acc += Lseg
+
+    return _proj_to_ball_curv(coord(path[len(path) // 2]), curvature=curvature)
+
+def reconstruct_nj(tree, ONE_HOT, alpha: str, trained_model, device, cache, attach_k: int = 20):
+    c = 0
+    internal_nodes = [n for n in tree.postorder_node_iter() if not n.is_leaf()]
+
+    for node in tqdm(internal_nodes, desc="Reconstructing internal nodes", unit="node"):
+        if node.label is None:
+            node.label = f"Inner{c}"
+            c += 1
+
+        children = node.child_nodes()
+        seqs = []
+        for child in children:
+            s = child.annotations.get_value("original_sequence") if child.is_leaf() else child.annotations.get_value("reconstructed_sequence")
+            if not s:
+                raise ValueError(f"Missing sequence for child under {node.label}")
+            seqs.append(str(s))
+
+        ancestor_encoded = encode_sequence(seqs[0], alpha)
+
+        for next_seq in seqs[1:]:
+            next_encoded = encode_sequence(next_seq, alpha)
+            pair = np.asarray([ancestor_encoded, next_encoded], dtype=np.int64)
+            pair_oh = ONE_HOT[pair].astype(np.float32)
+            pair_tensor = torch.from_numpy(pair_oh).to(device=device, dtype=torch.float32)
+
+            with torch.no_grad():
+                zA = trained_model.encoder(pair_tensor[0].unsqueeze(0)).embedding[0]
+                zB = trained_model.encoder(pair_tensor[1].unsqueeze(0)).embedding[0]
+
+            z_mid = density_aware_midpoint(zA, zB, cache, k_attach=attach_k)
+
+            with torch.no_grad():
+                dec_out = trained_model.decoder(z_mid.unsqueeze(0))
+                probs = dec_out.reconstruction[0]
+                ancestor_encoded = torch.argmax(probs, dim=-1).detach().cpu().numpy().astype(np.int64)
+
+        node.annotations.add_new("reconstructed_sequence", decode_sequence(ancestor_encoded, alpha))
 
     return tree
 
