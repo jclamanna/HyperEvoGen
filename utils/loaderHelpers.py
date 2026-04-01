@@ -554,7 +554,7 @@ def reconstruct_nj(tree, ONE_HOT, alpha, trained_model, device):
                 c+=1
             children = node.child_nodes()
             if len(children) < 2:
-                raise ValueError(f"Node {node.label} has fewer than 2 children.")
+                raise ValueError(f"Node {node.label} has fewer than 2 children. Its descendents are: \n {node.leaf_nodes()}")
             elif len(children) > 2:
                 if node == tree.seed_node:
                     print(f"[Info] Root node has {len(children)} children — continuing")

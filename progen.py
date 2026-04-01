@@ -309,7 +309,7 @@ def main():
         taxon_namespace = dendropy.TaxonNamespace(labels)
         
         if args.newick:
-                generated_tree = dendropy.Tree.get(path=args.nwk, schema="newick", preserve_underscores = True, taxon_namespace=taxon_namespace)
+            generated_tree = dendropy.Tree.get(path=args.newick, schema="newick", preserve_underscores = True, taxon_namespace=taxon_namespace)
         else:
             tip_seqs_oh = ONE_HOT[sequences]
             tip_seqs_tensor = torch.from_numpy(tip_seqs_oh).to(device=device, dtype=torch.float32)
