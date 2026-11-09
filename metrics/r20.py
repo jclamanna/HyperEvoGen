@@ -37,7 +37,7 @@ def compute(labels, paths, metricsConfig):
     )
     print(command)
     # for label in labels:
-    #     if label == "Target" or label == "ProGenAT":
+    #     if label == "Target" or label == "HyperEvoGen":
     #         continue
     #     else:
     #         command += f" {paths['data_path']}/{label.lower()}"
