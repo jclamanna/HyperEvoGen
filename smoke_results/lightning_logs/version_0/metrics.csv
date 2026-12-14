@@ -1,3 +1,0 @@
-epoch,val_embed_dist_loss,step,val_elbo_dist_loss,val_elbo_loss,val_cov_loss,val_vae_acc,train_vae_acc,train_embed_dist_loss,train_elbo_loss,train_cov_loss,train_elbo_dist_loss
-0,0.0,3918,538.5904283758387,538.5904283758387,0.2601373791694641,0.3660699129104614,,,,,
-0,,3918,,,,,0.34479665756225586,-0.5103342533111572,556.0599279440436,0.26907551288604736,555.5495936750973
