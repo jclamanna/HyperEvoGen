@@ -4,9 +4,8 @@ from numpy import random
 import sys, os, argparse, warnings
 import seqload
 from scipy.stats import pearsonr, spearmanr
-from multiprocessing import Pool, set_start_method
+from multiprocessing import get_context
 from highmarg import highmarg, countref
-set_start_method('fork')
 
 alpha = "-ACDEFGHIKLMNPQRSTVWY"
 
@@ -75,6 +74,7 @@ def make_db(args):
     parser = argparse.ArgumentParser()
     parser.add_argument('name')
     parser.add_argument('reps', type=int)
+    parser.add_argument('--seed', type=int)
     parser.add_argument('msa')
     parser.add_argument('--weights')
     parser.add_argument('--npos', default='2-10')
@@ -83,6 +83,8 @@ def make_db(args):
     args = parser.parse_args(args)
 
     reps = args.reps
+    if reps < 1:
+        parser.error("reps must be positive")
     name = args.name
     topmode = args.topmode
 
@@ -98,7 +100,7 @@ def make_db(args):
     npos_lo, npos_hi = [int(x) for x in args.npos.split('-')]
     npos_range = range(npos_lo, npos_hi+1)
 
-    root_seed = np.random.SeedSequence()
+    root_seed = np.random.SeedSequence(args.seed)
 
     # set up globals *before* forking
     global makedb_globals
@@ -113,9 +115,10 @@ def make_db(args):
     # I suspect a bug in multiprocessing since others have similar unsolved leaks:
     # https://stackoverflow.com/questions/21485319/high-memory-usage-using-python-multiprocessing
     # https://stackoverflow.com/questions/56922672/multiprocessing-child-task-continues-to-leak-more-memory
-    with Pool(os.cpu_count(), maxtasksperchild=64) as pool:
+    workers = min(int(os.environ.get("SLURM_CPUS_PER_TASK", os.cpu_count() or 1)), reps * len(npos_range))
+    with get_context('fork').Pool(workers, maxtasksperchild=64) as pool:
         with open("{}.db".format(name), "wt") as f:
-            for n, i, dat in pool.imap_unordered(makedb_job, jobs):
+            for n, i, dat in pool.imap(makedb_job, jobs):
                 f.write(dat)
                # print("\r{} {}       ".format(n, i), end="")
 
@@ -138,6 +141,8 @@ def count_job(arg):
     else:
         Ns = [m.shape[0] for m in msas]
     dfs = dfs/np.array(Ns)
+    if fs.size < 2 and score in ('pearson', 'spearman'):
+        return [np.nan] * len(msas)
     with warnings.catch_warnings():
         warnings.simplefilter('ignore') 
 
@@ -164,7 +169,7 @@ def count_msas(args):
     msas = [np.asfortranarray(seqload.loadSeqs(m)[0]) for m in args.msas]
     weights = None
     if args.weights:
-        weights = [np.load(w) if w != 'None' else None for m in args.weights]
+        weights = [np.load(w) if w != 'None' else None for w in args.weights]
 
     positionsets = {}
     with open('{}.db'.format(args.db_name), "rt") as f:
@@ -193,8 +198,9 @@ def count_msas(args):
     count_msas_globals = (msas, weights, args.score)
 
     print("Starting workers...")
-    with Pool(os.cpu_count(), maxtasksperchild=64) as pool:
-        print("Using {} workers".format(os.cpu_count()))
+    workers = min(int(os.environ.get("SLURM_CPUS_PER_TASK", os.cpu_count() or 1)), sum(map(len, positionsets.values())))
+    with get_context('fork').Pool(workers, maxtasksperchild=64) as pool:
+        print("Using {} workers".format(workers))
         res = pool.map(count_job, (d for n in npos for d in positionsets[n]))
     res = np.array(res).reshape((len(npos), -1, len(msas)))
     np.save(args.out_name, res)

@@ -1,22 +1,23 @@
-#!/usr/bin/env python
-from numpy.distutils.core import setup, Extension
+from pathlib import Path
 
-# compile me with
-# python ./setup.py build_ext --inplace
-
-module = Extension('highmarg',
-                    sources = ['highmarg.c', 'art.c'],
-                    extra_compile_args = ['-O3', '-Wall', '-std=c99'])
-setup (name = 'highmarg',
-       version = '1.0',
-       description = 'higher order marginal calculator',
-       ext_modules = [module])
+import numpy as np
+from setuptools import Extension, setup
 
 
-module = Extension('seqtools',
-                    sources = ['seqtools.c'],
-                    extra_compile_args = ['-O3', '-Wall'])
-setup (name = 'seqtools',
-       version = '1.0',
-       description = 'helper functions for sequence analysis',
-       ext_modules = [module])
+source_dir = Path(__file__).resolve().parent
+setup(
+    name="evogen-metrics",
+    version="1.0.0",
+    ext_modules=[
+        Extension(
+            "highmarg",
+            [str(source_dir / "highmarg.c"), str(source_dir / "art.c")],
+            include_dirs=[np.get_include()],
+        ),
+        Extension(
+            "seqtools",
+            [str(source_dir / "seqtools.c")],
+            include_dirs=[np.get_include()],
+        ),
+    ],
+)

@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 import os
 #from mi3gpu.utils.seqload import loadSeqs
+from metrics.sequence_paths import sequence_path
 from metrics.utils.seqload import loadSeqs
 import matplotlib.pyplot as plt
 # import matplotlib as mpl
@@ -13,25 +14,18 @@ import pylab
 import matplotlib.patches as mpatches
 
 def make_covars(paths, labels, seqConfig, metricsConfig,visConfig):
-    bvms_dir = os.listdir(paths["bvms_path"])
-    covars_dir = os.listdir(paths["covars_path"])
+    if "Target" not in labels:
+        raise ValueError("Covariance comparisons require Target in seqConfig.")
 
     print("\t\tmaking covars")
     print("computing all bvms")
     for label in labels:
-        if label.lower() in {"hyperevogen", "eucevogen"}:
-            get_bvms(label, paths["gen_path"], paths, metricsConfig)
-        elif label.lower() == "target":
-            get_bvms(label, paths["test_path"], paths, metricsConfig)
-        else:
-            get_bvms(label, paths["data_path"] + "/" + label.lower(), paths, metricsConfig)
-    
+        get_bvms(label, sequence_path(label, paths), paths, metricsConfig)
+
     print("computing all covars")
     for label in labels:
-            if label.lower() in {"hyperevogen", "eucevogen"}:
-                get_covars(label, metricsConfig["name"], paths, paths["bvms_path"] + "bvms_" + metricsConfig["name"]+ ".npy")
-            else: 
-                get_covars(label, metricsConfig["name"], paths, paths["bvms_path"] + "bvms_" + label + ".npy")
+        key = metricsConfig["name"] if label.lower() in {"hyperevogen", "eucevogen"} else label
+        get_covars(label, metricsConfig["name"], paths, paths["bvms_path"] + "bvms_" + key + ".npy")
 
     print("\n\t\tplotting covars")
     plot_covars(labels,paths,metricsConfig["name"],seqConfig,visConfig)
@@ -44,7 +38,7 @@ def get_bvms(label, msa_file, paths, metricsConfig):
     else:
         save_name = paths["bvms_path"] + "bvms_" + label
 
-    msa = loadSeqs(msa_file)[0][:metricsConfig['keep_covars']]
+    msa = loadSeqs(str(msa_file))[0][:metricsConfig['keep_covars']]
     output = compute_bvms(msa, metricsConfig['A'], '0')
     np.save(save_name, output)
     print("\t\t\t\tfinished computing bvms for:\t", label)
@@ -109,21 +103,12 @@ def plot_covars(labels, paths, name, seqConfig, visConfig):
     y_tick_range = np.arange(start, end, 0.05)
     box_props = dict(boxstyle=visConfig['box_style'], facecolor=visConfig['face_color'])
 
-    covars_dir = os.listdir(paths["covars_path"])
+    target_covars = np.load(paths["covars_path"] + "covars_Target.npy")
     rho_labels = []
     patches = []
     for label in labels:
-        print("\t\t\t\t\tcovar corrs for:\ttest\t\tvs\t\t", label)
-        if label.lower() in {"hyperevogen", "eucevogen"}:
-            covars = np.load(paths["covars_path"]+"covars_"+name+".npy")
-        for cov in covars_dir:
-            if label.lower() in cov.lower():
-                covars = np.load(paths["covars_path"] + cov)
-            if "target" in cov.lower():
-                print(cov)
-                target_covars = np.load(paths["covars_path"] + cov)
-                
-        
+        key = name if label.lower() in {"hyperevogen", "eucevogen"} else label
+        covars = np.load(paths["covars_path"] + "covars_" + key + ".npy")
         if label == "indep":
             target_masked = target_covars[:10000]
             covars_masked = covars[:10000]

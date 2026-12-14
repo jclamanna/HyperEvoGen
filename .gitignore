@@ -1,2 +1,13 @@
 __pycache__
 Caught_issues.txt
+*.py[cod]
+*.so
+*.pyd
+*.egg-info/
+.venv/
+build/
+dist/
+preprocessing/
+lightning_logs/
+results/
+*.ckpt

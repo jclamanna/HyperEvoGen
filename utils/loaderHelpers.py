@@ -1,22 +1,13 @@
+from Bio import SeqIO
+import dendropy
 import numpy as np
 import pandas as pd
 import requests
 import matplotlib.pyplot as plt
 from tqdm import tqdm
-import seaborn as sns
 import os
-from multiprocessing import Pool
-from joblib import Parallel, delayed
-import plotly.express as px
-import plotly.graph_objects as go
-import datashader as ds
-import datashader.transfer_functions as tf
-from datashader import reductions as rd
-from datashader.utils import export_image
 from collections import Counter
 import random
-from collections import Counter
-import dendropy
 import torch
 from sklearn.neighbors import NearestNeighbors
 from scipy.sparse import csr_matrix,bmat
@@ -25,9 +16,6 @@ from scipy.sparse.csgraph import dijkstra
 
 from pythae.samplers import GaussianMixtureSampler, GaussianMixtureSamplerConfig
 
-import biotite.sequence.phylo as phylo
-from Bio import Phylo, SeqIO
-from io import StringIO
 
 def pairwise_hamming_distance_v2(points):
     num_points = points.shape[0]
@@ -41,59 +29,6 @@ def pairwise_hamming_distance_v2(points):
     
     return distance_matrix
 
-def poincare_distance_gpu(x, y, curvature=None):
-    import cupy as cp
-
-    norm_x = cp.linalg.norm(x)
-    norm_y = cp.linalg.norm(y)
-    norm_diff = cp.linalg.norm(x - y)
-    
-    denom = (1.0 - norm_x ** 2) * (1.0 - norm_y ** 2)
-    if denom <= 0:
-        return cp.inf
-    arg = 1 + 2 * (norm_diff ** 2) / denom
-    return cp.arccosh(arg)
-
-def distance_matrix_hyperbolic_gpu(points, curvature=None):
-    """Compute pairwise Poincaré distances using CuPy for speed."""
-    import cupy as cp
-
-    points_cp = cp.asarray(points)
-    num_points = points_cp.shape[0]
-    distance_matrix = cp.zeros((num_points, num_points), dtype=cp.float32)
-
-    for i in tqdm(range(num_points), desc="Computing distance matrix"):
-        pi = points_cp[i]
-        for j in range(i + 1, num_points):
-            pj = points_cp[j]
-            d = poincare_distance_gpu(pi, pj, curvature)
-            distance_matrix[i, j] = d
-            distance_matrix[j, i] = d
-
-    distance_matrix /= cp.max(distance_matrix)
-    return cp.asnumpy(distance_matrix)
-def poincare_distance(u, v, c=1.0):
-    # Ensure curvature is positive for clarity (since hyperbolic space implies negative curvature)
-    if c <= 0:
-        raise ValueError("Curvature must be positive in this formulation (use absolute value).")
-
-    # Squared norms
-    uv_norm_sq = np.linalg.norm(u - v) ** 2
-    u_norm_sq = np.linalg.norm(u) ** 2
-    v_norm_sq = np.linalg.norm(v) ** 2
-
-    # Compute numerator and denominator
-    numerator = 2 * c * uv_norm_sq
-    denominator = (1 - c * u_norm_sq) * (1 - c * v_norm_sq)
-
-    # Ensure denominator is positive and avoid division by zero
-    if denominator <= 0:
-        raise ValueError("Points lie too close to the boundary of the Poincaré ball.")
-
-    # Calculate the distance using arccosh
-    dist_arg = 1 + numerator / denominator
-    dist_arg = np.clip(dist_arg, 1, None)  # Ensure the argument is at least 1 for numerical stability
-    return np.arccosh(dist_arg)
 
 def euclidean_distance(point1, point2):
     """
@@ -136,29 +71,6 @@ def spherical_distance(point1, point2, radius=1.0):
 
     return distance
 
-def distance_matrix_hyperbolic(points, curvature=None):
-    """Create a pairwise distance matrix for a list of points in n-dimensional space."""
-    num_points = len(points)
-    distance_matrix = np.zeros((num_points, num_points))
-
-    for i in range(num_points):
-        for j in range(i+1, num_points):
-            distance_matrix[i, j] = poincare_distance(points[i], points[j], curvature)
-            distance_matrix[j, i] = distance_matrix[i, j]
-    # distance_matrix /= np.max(distance_matrix)
-    return distance_matrix
-
-def distance_matrix_euclidiean(points):
-    """Create a pairwise distance matrix for a list of points in n-dimensional space."""
-    num_points = len(points)
-    distance_matrix = np.zeros((num_points, num_points))
-
-    for i in range(num_points):
-        for j in range(i+1, num_points):
-            distance_matrix[i, j] = euclidean_distance(points[i], points[j])
-            distance_matrix[j, i] = distance_matrix[i, j]
-    # distance_matrix /= np.max(distance_matrix)
-    return distance_matrix
 
 def distance_matrix_spherical(points, radius=1.0):
     """
@@ -300,28 +212,9 @@ def scatter(m1,m2, save_path,sname):
     plt.grid(True)
     plt.savefig(f'{save_path}/{sname}.png')
 
-def neighbor_joining(distance_matrix, results_dir,filename):
-    tree = phylo.neighbor_joining(distance_matrix)
-    newick = tree.to_newick(include_distance=True)
-
-    save_dir = results_dir + "/NeighborJoining"
-    if not os.path.exists(save_dir):
-        os.makedirs(save_dir)
-
-    f = open(f"{save_dir}/{filename}.nwk", "w")
-    f.write(newick)
-    f.close()
-
-    fig = plt.figure(figsize=(10, 20), dpi=100)
-
-    handle = StringIO(newick)
-    tree = Phylo.read(handle, "newick")
-    Phylo.draw(tree, do_show=False)
-
-    plt.savefig(f'{save_dir}/{filename}.png')
 
 def generate_sequences(num_samples, alpha, results_save_dir, trained_model, train_val_seqs_oh, seq_len, version):
-    gmm_sampler_config = GaussianMixtureSamplerConfig(n_components=len(train_val_seqs_oh)//100)
+    gmm_sampler_config = GaussianMixtureSamplerConfig(n_components=max(1, len(train_val_seqs_oh) // 100))
     
     sampler = GaussianMixtureSampler(
         sampler_config=gmm_sampler_config,
@@ -442,13 +335,6 @@ def download_pfam_msa(pfam_id, alignment_type="full"):
         print(f"Error retrieving MSA: {response.status_code} - {response.text}")
         exit(1)
 
-def sequence_to_numeric_array(seq, alphabet):
-    # Create mapping from character to index
-    char_to_idx = {char: i for i, char in enumerate(alphabet)}
-    try:
-        return np.array([char_to_idx[c] for c in seq], dtype=np.int64)
-    except KeyError as e:
-        raise ValueError(f"Character {e} in sequence not found in alphabet {alphabet}")
 
 def decode_sequence(seq,alpha):
     newSeq=""
@@ -456,18 +342,6 @@ def decode_sequence(seq,alpha):
         newSeq+=alpha[num]    
     return newSeq
 
-def load_fasta(fasta_path, alphabet):
-    sequences = []
-    labels = []
-    tip_dict = {}
-
-    for i, record in enumerate(SeqIO.parse(fasta_path, "fasta")):
-        label = record.id
-        sequences.append(sequence_to_numeric_array(str(record.seq),alphabet))
-        labels.append(label)
-        tip_dict[label] = str(record.seq)
-
-    return sequences, labels, tip_dict
 
 def save_annotated_sequences_to_fasta(tree, annotation_key, output_fasta):
     with open(output_fasta, "w") as out_fp:
@@ -479,81 +353,7 @@ def save_annotated_sequences_to_fasta(tree, annotation_key, output_fasta):
             if label and sequence:
                 out_fp.write(f">{label}\n{sequence}\n")
                 
-def normalize_tree_labels(tree):
-    for node in tree.nodes():
-        if node.is_leaf():
-            if node.taxon and node.taxon.label:
-                node.taxon.label = node.taxon.label.replace(" ", "_")
-        else:
-            if node.label:
-                node.label = node.label.replace(" ", "_")
 
-def attach_sequences_by_name(tree, sequence_dict, anno):
-    normalize_tree_labels(tree)
-    for node in tree.nodes():
-        label = node.taxon.label if node.is_leaf() else node.label
-        if label and label in sequence_dict:
-                node.annotations.add_new(anno, sequence_dict[label])
-
-def get_or_compute_distance_matrices(sequences, tip_seqs_oh, curvature, sampling_name, base_path, *, geometry="hyperbolic"):
-    # File paths
-    embedding_suffix = "embedding_euclidean" if geometry == "euclidean" else "embedding"
-    embedding_path = os.path.join(base_path, f"{sampling_name}_{embedding_suffix}.npy")
-    hamming_path = os.path.join(base_path, f"{sampling_name}_hamming.npy")
-    
-    # Load or compute embedding matrix
-    if os.path.exists(embedding_path):
-        distance_matrix_e = np.load(embedding_path)
-    else:
-        if geometry == "euclidean":
-            distance_matrix_e = distance_matrix_euclidiean(sequences)
-        else:
-            distance_matrix_e = distance_matrix_hyperbolic_gpu(sequences, curvature)
-        np.save(embedding_path, distance_matrix_e)
-
-    # Load or compute hamming matrix
-    if os.path.exists(hamming_path):
-        distance_matrix_h = np.load(hamming_path)
-    else:
-        distance_matrix_h = pairwise_hamming_distance_v2(tip_seqs_oh)
-        np.save(hamming_path, distance_matrix_h)
-
-    return distance_matrix_e, distance_matrix_h
-
-def compute_hybrid_distance_matrix(hamming_matrix, embedding_matrix, seq_length,
-                                                  a, b, window):
-    # Normalize Hamming to p-distance
-    p_distance = hamming_matrix / seq_length
-
-    #Define bounds for scaling
-    lower_bound = b - window
-    upper_bound = b + window
-
-    mask = (p_distance >= lower_bound) & (p_distance <= upper_bound)
-    e_vals_window = embedding_matrix[mask]
-    window_mean_embedding = np.mean(e_vals_window)
-    scaled_embedding = (embedding_matrix / window_mean_embedding) * b
-    sigmoid_weights = 1 / (1 + np.exp(-a * (p_distance - b)))
-
-    hybrid_matrix = (1 - sigmoid_weights) * p_distance + sigmoid_weights * scaled_embedding
-   
-    return hybrid_matrix, window_mean_embedding
-
-def construct_dendropy_tree(taxa, path, sampling_name):
-    # taxa = dendropy.TaxonNamespace(labels)
-    # Create the distance matrix object
-    with open(f"{path}/dmat{sampling_name}.csv") as src:
-        pdm = dendropy.PhylogeneticDistanceMatrix.from_csv(
-            src,
-            taxa,
-            is_first_row_column_names = False,
-            is_first_column_row_names = False,
-            delimiter=","
-        )
-    # Build the Neighbor Joining tree
-    tree = pdm.nj_tree()
-    tree.taxon_namespace = taxa
-    return tree
 
 def _estimate_logp_knn_radius(Z: np.ndarray, k: int = 50, eps: float = 1e-12) -> np.ndarray:
     Z = np.asarray(Z, dtype=np.float32)
@@ -794,3 +594,172 @@ def reconstruct_nj(tree, ONE_HOT, alpha: str, trained_model, device, cache, atta
 
     return tree
 
+
+
+# Compatibility entry points for scripts importing the original helpers.
+def poincare_distance_gpu(x, y, curvature=None):
+    import cupy as cp
+
+    norm_x = cp.linalg.norm(x)
+    norm_y = cp.linalg.norm(y)
+    norm_diff = cp.linalg.norm(x - y)
+
+    denom = (1.0 - norm_x ** 2) * (1.0 - norm_y ** 2)
+    if denom <= 0:
+        return cp.inf
+    arg = 1 + 2 * (norm_diff ** 2) / denom
+    return cp.arccosh(arg)
+
+def distance_matrix_hyperbolic_gpu(points, curvature=None):
+    """Compute pairwise Poincaré distances using CuPy for speed."""
+    import cupy as cp
+
+    points_cp = cp.asarray(points)
+    num_points = points_cp.shape[0]
+    distance_matrix = cp.zeros((num_points, num_points), dtype=cp.float32)
+
+    for i in tqdm(range(num_points), desc="Computing distance matrix"):
+        pi = points_cp[i]
+        for j in range(i + 1, num_points):
+            pj = points_cp[j]
+            d = poincare_distance_gpu(pi, pj, curvature)
+            distance_matrix[i, j] = d
+            distance_matrix[j, i] = d
+
+    distance_matrix /= cp.max(distance_matrix)
+    return cp.asnumpy(distance_matrix)
+
+def poincare_distance(u, v, c=1.0):
+    # Ensure curvature is positive for clarity (since hyperbolic space implies negative curvature)
+    if c <= 0:
+        raise ValueError("Curvature must be positive in this formulation (use absolute value).")
+
+    # Squared norms
+    uv_norm_sq = np.linalg.norm(u - v) ** 2
+    u_norm_sq = np.linalg.norm(u) ** 2
+    v_norm_sq = np.linalg.norm(v) ** 2
+
+    # Compute numerator and denominator
+    numerator = 2 * c * uv_norm_sq
+    denominator = (1 - c * u_norm_sq) * (1 - c * v_norm_sq)
+
+    # Ensure denominator is positive and avoid division by zero
+    if denominator <= 0:
+        raise ValueError("Points lie too close to the boundary of the Poincaré ball.")
+
+    # Calculate the distance using arccosh
+    dist_arg = 1 + numerator / denominator
+    dist_arg = np.clip(dist_arg, 1, None)  # Ensure the argument is at least 1 for numerical stability
+    return np.arccosh(dist_arg)
+
+def distance_matrix_hyperbolic(points, curvature=None):
+    """Create a pairwise distance matrix for a list of points in n-dimensional space."""
+    num_points = len(points)
+    distance_matrix = np.zeros((num_points, num_points))
+
+    for i in range(num_points):
+        for j in range(i+1, num_points):
+            distance_matrix[i, j] = poincare_distance(points[i], points[j], curvature)
+            distance_matrix[j, i] = distance_matrix[i, j]
+    # distance_matrix /= np.max(distance_matrix)
+    return distance_matrix
+
+def distance_matrix_euclidiean(points):
+    """Create a pairwise distance matrix for a list of points in n-dimensional space."""
+    num_points = len(points)
+    distance_matrix = np.zeros((num_points, num_points))
+
+    for i in range(num_points):
+        for j in range(i+1, num_points):
+            distance_matrix[i, j] = euclidean_distance(points[i], points[j])
+            distance_matrix[j, i] = distance_matrix[i, j]
+    # distance_matrix /= np.max(distance_matrix)
+    return distance_matrix
+
+def sequence_to_numeric_array(seq, alphabet):
+    # Create mapping from character to index
+    char_to_idx = {char: i for i, char in enumerate(alphabet)}
+    try:
+        return np.array([char_to_idx[c] for c in seq], dtype=np.int64)
+    except KeyError as e:
+        raise ValueError(f"Character {e} in sequence not found in alphabet {alphabet}")
+
+def load_fasta(fasta_path, alphabet):
+    sequences = []
+    labels = []
+    tip_dict = {}
+
+    for i, record in enumerate(SeqIO.parse(fasta_path, "fasta")):
+        label = record.id
+        sequences.append(sequence_to_numeric_array(str(record.seq),alphabet))
+        labels.append(label)
+        tip_dict[label] = str(record.seq)
+
+    return sequences, labels, tip_dict
+
+def normalize_tree_labels(tree):
+    for node in tree.nodes():
+        if node.is_leaf():
+            if node.taxon and node.taxon.label:
+                node.taxon.label = node.taxon.label.replace(" ", "_")
+        else:
+            if node.label:
+                node.label = node.label.replace(" ", "_")
+
+def attach_sequences_by_name(tree, sequence_dict, anno):
+    normalize_tree_labels(tree)
+    for node in tree.nodes():
+        label = node.taxon.label if node.is_leaf() else node.label
+        if label and label in sequence_dict:
+                node.annotations.add_new(anno, sequence_dict[label])
+
+def construct_dendropy_tree(taxa, path, sampling_name):
+    # taxa = dendropy.TaxonNamespace(labels)
+    # Create the distance matrix object
+    with open(f"{path}/dmat{sampling_name}.csv") as src:
+        pdm = dendropy.PhylogeneticDistanceMatrix.from_csv(
+            src,
+            taxa,
+            is_first_row_column_names = False,
+            is_first_column_row_names = False,
+            delimiter=","
+        )
+    # Build the Neighbor Joining tree
+    tree = pdm.nj_tree()
+    tree.taxon_namespace = taxa
+    return tree
+
+
+def neighbor_joining(distance_matrix, results_dir, filename, labels=None):
+    from pathlib import Path
+    from utils.tree_inference import infer_neighbor_joining, save_neighbor_joining
+    if labels is None:
+        labels = list(map(str, range(len(distance_matrix))))
+    tree = infer_neighbor_joining(distance_matrix, labels)
+    save_neighbor_joining(tree, Path(results_dir) / "NeighborJoining", filename)
+
+
+def compute_hybrid_distance_matrix(hamming_matrix, embedding_matrix, seq_length, a, b, window):
+    from utils.tree_inference import inference_distances
+    report = {}
+    result = inference_distances(embedding_matrix, hamming_matrix, seq_length,
+                                 mixture_vals=(a, b, window), report=report)
+    return result, report["mean_embedding"]
+
+
+def get_or_compute_distance_matrices(sequences, tip_seqs_oh, curvature, sampling_name,
+                                     base_path, *, geometry="hyperbolic"):
+    """Refresh legacy output files; filenames cannot establish cache validity."""
+    from pathlib import Path
+    dest = Path(base_path)
+    dest.mkdir(parents=True, exist_ok=True)
+    if geometry == "euclidean":
+        latent = distance_matrix_euclidiean(sequences)
+        suffix = "embedding_euclidean"
+    else:
+        latent = distance_matrix_hyperbolic_gpu(sequences, curvature)
+        suffix = "embedding"
+    hamming = pairwise_hamming_distance_v2(tip_seqs_oh)
+    np.save(dest / f"{sampling_name}_{suffix}.npy", latent)
+    np.save(dest / f"{sampling_name}_hamming.npy", hamming)
+    return latent, hamming

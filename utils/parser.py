@@ -44,7 +44,7 @@ def hyperevogen_args():
                     help="Skip testing step.")
     
     parser.add_argument("-s", "--sequences", default=False,
-                    help="Specify path to a file of sequences to pass to model training")
+                    help="Infer trees for the aligned tips in a FASTA or plain sequence file.")
     
     parser.add_argument("--sweep_fragments", action="store_true",
                         help="Filter likely fragments before masking columns by gap percentage. Assumes lowercase insertions.")
@@ -122,24 +122,41 @@ def hyperevogen_args():
                     help="Specify the tree depth for metrics calculation")
     
     #ASR
-    parser.add_argument("-asr", "--ancestral_seq_recon", type=str,default=None, 
-                        help='Path for fasta containing tip sequences for ancestral sequence reconstruction.')
+    parser.add_argument("-asr", "--asr", "--ancestral_seq_recon", dest="ancestral_seq_recon",
+                        nargs="?", const=True, metavar="TIPS",
+                        help="Reconstruct ancestors for --sequences, or supply an alignment directly.")
     
     parser.add_argument("-nwk", "--newick", type=str,default=None, 
                         help='Path for Newick file containing tree to run ancestral sequence reconstruction along.')
     
     parser.add_argument("-exp","--exponent", action="store_true",
-                        help='Apply the exponential function to the embedding distances when running ASR')
+                        help="Exponentiate latent distances before tree inference.")
     
-    parser.add_argument("-m", "--mixture", action="store_true", help="Enable the mixture model")
+    parser.add_argument("-m", "--mixture", action="store_true",
+                        help="Mix p-distances with latent distances before tree inference.")
 
-    parser.add_argument("-m_val", "--mixture_vals", nargs=3, type=float, default=[10,0.4,0.2],
-    help="Tweak the mixture between hamming and embedding distance. Mixture is created using a" \
-    "sigmoid. You may provide: a b window ; where a is the slope of the sigmoid cutoff," \
-    " b is the p-dist mixture cutoff, and the window refers to size of the of the window around" \
-    "the cuttoff to average over and scale the distances by."
-)
+    parser.add_argument("-m_val", "--mixture_vals", nargs=3, type=float, default=[10, 0.4, 0.2],
+                        metavar=("SLOPE", "CUTOFF", "WINDOW"),
+                        help="Sigmoid slope, p-distance cutoff, and calibration half-window (default 10 0.4 0.2).")
+    parser.add_argument("--nj_backend", choices=["biotite", "dendropy"],
+                        help="Default: DendroPy for ASR, Biotite otherwise.")
+    parser.add_argument("--seed", type=int, help="Seed preprocessing, training, generation and r20.")
+    parser.add_argument("--deterministic", action="store_true", help="Require deterministic PyTorch kernels.")
+    parser.add_argument("--metrics_config", default="metrics/config.yml")
     args = parser.parse_args()
+    if args.seed is not None and not 0 <= args.seed < 2**32:
+        parser.error("--seed must be in [0, 2**32)")
+    if args.newick and (args.exponent or args.mixture or args.nj_backend):
+        parser.error("Distance options cannot modify a supplied tree")
+    if args.ancestral_seq_recon is True:
+        if not args.sequences:
+            parser.error("--asr requires a tip alignment or --sequences TIPS")
+        args.ancestral_seq_recon = args.sequences
+    elif args.ancestral_seq_recon and args.sequences:
+        if Path(args.ancestral_seq_recon).resolve() != Path(args.sequences).resolve():
+            parser.error("--asr and --sequences must use the same tip alignment")
+    if args.newick and not args.ancestral_seq_recon:
+        parser.error("--newick requires --asr")
     if args.load:
         run_name = Path(args.load).parent.name
         checkpoint_version = next(

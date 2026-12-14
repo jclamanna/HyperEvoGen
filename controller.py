@@ -16,6 +16,22 @@ def main():
     import torch
 
     from utils.seqload import loadSeqs
+    from utils.provenance import manifest, dump
+    import pytorch_lightning as L
+    import secrets
+
+    if args.seed is None:
+        args.seed = int(os.environ.get("PL_GLOBAL_SEED", secrets.randbits(32)))
+    L.seed_everything(args.seed, workers=True)
+    if args.sampler_seed is None:
+        args.sampler_seed = args.seed
+    if args.deterministic:
+        os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+        torch.use_deterministic_algorithms(True)
+        torch.backends.cudnn.benchmark = False
+    inputs = dict(checkpoint=args.load, tips=args.ancestral_seq_recon or args.sequences,
+                  tree=args.newick, metrics=args.metrics_config if not args.no_test else None)
+    args.nj_backend = args.nj_backend or ("dendropy" if args.ancestral_seq_recon else "biotite")
 
     torch.set_float32_matmul_precision('high')
 
@@ -86,7 +102,9 @@ def main():
         print(f"Data shape: {train_seqs.shape} {val_seqs.shape}")
         print(f"Data type: {train_seqs.dtype} {val_seqs.dtype}")
         
-        training_results = train(args, data_name, train_seqs, val_seqs, SEQ_DEPTH)
+        inputs.update(source=msa_file, train=train_path, validation=val_path,
+                      test=f"{output_dir}/test_{data_name}_split{test_ratio}")
+        training_results = train(args, data_name, train_seqs, val_seqs, SEQ_DEPTH, inputs)
         lightning_model = training_results[0]
         version = training_results[1]
 
@@ -139,6 +157,11 @@ def main():
             val_path = f"preprocessing/{data_name}/val_{data_name}_split{val_ratio}"
             train_seqs = loadSeqs(train_path)[0].astype("int64")
             val_seqs = loadSeqs(val_path)[0].astype("int64")
+
+            inputs.update(train=train_path, validation=val_path,
+                          test=f"preprocessing/{data_name}/test_{data_name}_split{round(1-train_ratio-val_ratio, 2)}")
+        manifest(results_save_dir, args, lightning_model, inputs,
+                 dataset=data_name, train_ratio=train_ratio, val_ratio=val_ratio)
 
     lightning_model = lightning_model.to(device=device).eval()
     trained_model = lightning_model.vae
@@ -224,13 +247,14 @@ def main():
         generate_independent_sequences(frequency_model, test_set_len, results_save_dir)
         
         print("reading config_file: ")
-        with open("./metrics/config.yml", 'r') as fp:
+        with open(args.metrics_config, 'r') as fp:
             conf = yaml.safe_load(fp)
         seqConfig = conf["seqConfig"]
         metricsConfig = conf["metricsConfig"]
         visConfig = conf["visConfig"]
 
         metricsConfig["name"] = version
+        metricsConfig["seed"] = args.seed
 
         paths = {} 
         
@@ -255,6 +279,11 @@ def main():
         ]
         print(trueLabels)
 
+        from metrics.sequence_paths import sequence_path
+        for label in trueLabels:
+            if loadSeqs(str(sequence_path(label, paths)))[0].shape[1] != seq_len:
+                raise ValueError(f"{label} alignment does not match {seq_len} columns")
+
         if metricsConfig['which_vis']['hams'] or metricsConfig['which_vis']['loglog']:
             from metrics.Hams import plot_hams, plot_hams_loglog
 
@@ -271,134 +300,98 @@ def main():
 
             make_r20(paths, trueLabels, seqConfig, metricsConfig, visConfig)
 
-    if args.sequences:
-        from utils.loaderHelpers import (
-            distance_matrix_euclidiean,
-            distance_matrix_hyperbolic,
-            neighbor_joining,
-            pairwise_hamming_distance_v2,
+    if args.sequences or args.ancestral_seq_recon:
+        from utils.tree_inference import (
+            distance_matrices,
+            embed_alignment,
+            infer_neighbor_joining,
+            inference_distances,
+            load_tip_alignment,
+            read_asr_tree,
+            save_neighbor_joining,
         )
 
-        if os.path.exists(args.sequences):
-                sequences = args.sequences
-        else:
-            print(f"ERROR: File {args.sequences} does not exist.")
-            exit(1)
+        tip_path = args.ancestral_seq_recon or args.sequences
+        tips, labels = load_tip_alignment(tip_path, ALPHA, lightning_model.hparams.input_shape[0])
+        results_dir = Path(results_save_dir)
+        sampling_name = Path(tip_path).stem
 
-        tip_seqs = loadSeqs(sequences)[0].astype("int64")
-        
-        tip_seqs = tip_seqs[0:10] #remove later
-        print(tip_seqs)
-
-        tip_seqs_oh = ONE_HOT[tip_seqs]
-        tip_seqs_tensor = torch.from_numpy(tip_seqs_oh).to(device=device, dtype=torch.float32)
-        mu = trained_model.encoder(tip_seqs_tensor).embedding.cpu().detach().numpy()
-        print(mu)
-
-        # Neighbor Joining
-
-        latent_distances = (
-            distance_matrix_hyperbolic(mu, curvature) if is_hyperbolic else distance_matrix_euclidiean(mu)
-        )
-        pairwise = pairwise_hamming_distance_v2(tip_seqs_oh)
-    
-        neighbor_joining(latent_distances, results_save_dir, f"neighbor_joining_{args.version}")
-        neighbor_joining(pairwise, results_save_dir, "neighbor_joining_pairwise")
-
-    if args.ancestral_seq_recon:
-        import dendropy
-
-        from utils.loaderHelpers import (
-            attach_sequences_by_name,
-            build_density_graph_cache,
-            compute_hybrid_distance_matrix,
-            construct_dendropy_tree,
-            get_or_compute_distance_matrices,
-            load_fasta,
-            reconstruct_nj,
-            save_annotated_sequences_to_fasta,
-        )
-
-        os.makedirs(results_save_dir+"/asr",exist_ok=True)
-        os.makedirs(results_save_dir+"/asr/dendroDmats",exist_ok=True)
-        os.makedirs(results_save_dir+"/asr/otherDmats",exist_ok=True)
-        
-        DENSITY_K_GRAPH = 40
-        DENSITY_K_CAND = 400
-        DENSITY_BETA = 1.0
-        DENSITY_K = 50
-        ATTACH_K = 20
-
-
-        SAMPLING_NAME = args.ancestral_seq_recon.split("/")[-1].split(".")[0]
-        sequences, labels, tip_dict = load_fasta(args.ancestral_seq_recon, ALPHA)
-        SEQ_LEN = len(sequences[0])       
-        cache = None
-        if is_hyperbolic:
-            both = np.concatenate([train_seqs, val_seqs, sequences], axis=0)
-            both_tensor = torch.from_numpy(ONE_HOT[both]).to(device=device, dtype=torch.float32)
-            mu_both = trained_model.encoder(both_tensor).embedding.cpu().detach().numpy()
-            cache = build_density_graph_cache(
-                Z_ref=mu_both,
-                trained_model=trained_model,
-                curvature=curvature,
-                k_graph=DENSITY_K_GRAPH,
-                k_candidates=DENSITY_K_CAND,
-                beta=DENSITY_BETA,
-                density_k=DENSITY_K,
-                device=device,
-            )
-        tip_seqs_oh = ONE_HOT[sequences]
-        tips_tensor = torch.from_numpy(tip_seqs_oh).to(device=device, dtype=torch.float32)
-        mu = trained_model.encoder(tips_tensor).embedding.cpu().detach().numpy()
-
-        distance_matrix_e, distance_matrix_h = get_or_compute_distance_matrices(
-            mu, tip_seqs_oh, curvature, SAMPLING_NAME, results_save_dir + "/asr/otherDmats",
-            geometry=args.version,
-        )
-        if args.exponent:
-            distance_matrix_e = np.exp(distance_matrix_e)
-            np.fill_diagonal(distance_matrix_e, 0)
-        if args.mixture:
-            distance_matrix, _ = compute_hybrid_distance_matrix(
-                distance_matrix_h, distance_matrix_e, SEQ_LEN, *args.mixture_vals,
-            )
-        else:
-            distance_matrix = distance_matrix_e
-        
-        np.savetxt(f"{results_save_dir}/asr/dendroDmats/dmat{SAMPLING_NAME}.csv", distance_matrix, delimiter=",")
-        
-        taxon_namespace = dendropy.TaxonNamespace(labels)
-        
         if args.newick:
-            generated_tree = dendropy.Tree.get(path=args.newick, schema="newick", preserve_underscores = True, taxon_namespace=taxon_namespace)
+            tree = read_asr_tree(args.newick, labels)
         else:
-            generated_tree = construct_dendropy_tree(taxon_namespace, results_save_dir+"/asr/dendroDmats", SAMPLING_NAME)
+            embeddings = embed_alignment(trained_model, tips, SEQ_DEPTH, device)
+            # The historical ASR path used the unit ball and max normalization.
+            legacy_scale = bool(args.ancestral_seq_recon and is_hyperbolic)
+            latent, hamming = distance_matrices(tips, embeddings, 1.0 if legacy_scale else curvature)
+            if legacy_scale:
+                if latent.max() == 0:
+                    raise ValueError("Cannot normalize identical ASR embeddings")
+                latent = (latent / latent.max()).astype(np.float32)
+            report = dict(backend=args.nj_backend, normalized_unit_ball=legacy_scale,
+                          tip_ids=labels, length=tips.shape[1])
+            distances = inference_distances(
+                latent, hamming, tips.shape[1], exponent=args.exponent,
+                mixture_vals=args.mixture_vals if args.mixture else None, report=report,
+            )
+            if args.mixture:
+                dest = results_dir / "hybrid" / sampling_name
+                dest.mkdir(parents=True, exist_ok=True)
+                dump(dest / "hybrid_parameters.json", report)
+                np.save(dest / "p_distance.npy", hamming / tips.shape[1])
+                np.save(dest / "embedding_distance.npy", latent)
+                transformed = latent
+                if args.exponent:
+                    transformed = np.exp(latent)
+                    np.fill_diagonal(transformed, 0)
+                np.save(dest / "scaled_embedding_distance.npy", transformed * report["multiplier"])
+                np.save(dest / "hybrid_distance.npy", distances)
+            tree = infer_neighbor_joining(distances, labels, args.nj_backend)
+            if args.sequences:
+                nj_dir = results_dir / "NeighborJoining"
+                save_neighbor_joining(tree, nj_dir, f"neighbor_joining_{args.version}")
+                pairwise_tree = infer_neighbor_joining(hamming, labels, args.nj_backend)
+                save_neighbor_joining(pairwise_tree, nj_dir, "neighbor_joining_pairwise")
+            if args.ancestral_seq_recon:
+                raw_dir = results_dir / "asr" / "otherDmats"
+                final_dir = results_dir / "asr" / "dendroDmats"
+                raw_dir.mkdir(parents=True, exist_ok=True)
+                final_dir.mkdir(parents=True, exist_ok=True)
+                suffix = "embedding" if is_hyperbolic else "embedding_euclidean"
+                np.save(raw_dir / f"{sampling_name}_{suffix}.npy", latent)
+                np.save(raw_dir / f"{sampling_name}_hamming.npy", hamming)
+                np.savetxt(final_dir / f"dmat{sampling_name}.csv", distances, delimiter=",")
 
-        for idx, node in enumerate(generated_tree.internal_nodes()):
+        if args.ancestral_seq_recon:
+            from utils.loaderHelpers import (
+                build_density_graph_cache,
+                reconstruct_nj,
+                save_annotated_sequences_to_fasta,
+            )
+
+            asr_dir = results_dir / "asr"
+            asr_dir.mkdir(parents=True, exist_ok=True)
+            for idx, node in enumerate(tree.internal_nodes()):
                 node.label = f"Internal_{idx}"
-                node.write_label = True
+            tree.write(
+                path=str(asr_dir / f"dendro{sampling_name}Tree.nwk"), schema="newick",
+                suppress_rooting=not args.newick, suppress_annotations=True,
+            )
+            tip_sequences = dict(zip(labels, ("".join(ALPHA[i] for i in row) for row in tips)))
+            for leaf in tree.leaf_node_iter():
+                leaf.annotations.add_new("original_sequence", tip_sequences[leaf.taxon.label])
 
-        generated_tree.write(path=f"{results_save_dir}/asr/dendro{SAMPLING_NAME}Tree.nwk", schema="newick",
-                            suppress_rooting=True,
-                            suppress_annotations=True,
-                            unquoted_underscores=True,
-                            suppress_internal_node_labels=False,
-                            suppress_leaf_node_labels=False)
-        
-        attach_sequences_by_name(generated_tree,tip_dict,"original_sequence")
-        generated_tree = reconstruct_nj(
-            tree=generated_tree,
-            ONE_HOT=ONE_HOT,
-            alpha=ALPHA,
-            trained_model=trained_model,
-            device=device,
-            cache=cache,
-            attach_k=ATTACH_K,
-        )
-        save_annotated_sequences_to_fasta(generated_tree,"reconstructed_sequence", f"{results_save_dir}/asr/{SAMPLING_NAME}_reconSeqs.fa")
+            cache = None
+            if is_hyperbolic:
+                reference = np.concatenate((train_seqs, val_seqs, tips), axis=0)
+                cache = build_density_graph_cache(
+                    Z_ref=embed_alignment(trained_model, reference, SEQ_DEPTH, device),
+                    trained_model=trained_model, curvature=curvature, device=device,
+                )
+            reconstruct_nj(tree, ONE_HOT, ALPHA, trained_model, device, cache)
+            save_annotated_sequences_to_fasta(
+                tree, "reconstructed_sequence", asr_dir / f"{sampling_name}_reconSeqs.fa",
+            )
 
 
 if __name__ == '__main__':
     main()
-   
