@@ -75,7 +75,7 @@ def munge(FILEPATH, DATASET, gap_threshold = 20, sweep_fragments = False):
     mask = np.asarray(mask)
     msa = np.delete(msa,dels + insertions,axis=1)
     print(mask)
-    print(f"The mask covers {np.char.count(mask,'_')} positions and is {len(mask)-1} positions long.")
+    print(f"The mask covers {len(dels)+len(insertions)} masked positions and is {len(mask)} positions long.")
     if len(mask) != num_columns:
         print(f"WARNING! The final MSA has a length of {num_columns} and the mask has a length of {len(mask)}")
         print("You messed up. Don't use this!")
@@ -126,9 +126,9 @@ def munge(FILEPATH, DATASET, gap_threshold = 20, sweep_fragments = False):
 
     plt.legend(symbols)
     plt.savefig(hist_name)
-    print(f"Masked {len(dels) - len(insertions)} positions with more gaps than the {gap_threshold}% gap threshold")
+    print(f"Masked {len(dels)} positions with more gaps than the {gap_threshold}% gap threshold")
     print(f"Masked {len(insertions)} positions with gaps under threshold that were insertions")
-    print(f"{num_columns - len(dels)} positions unmasked")
+    print(f"{num_columns - len(dels) - len(insertions)} positions unmasked")
 
     munged_gaps = []
     passed_gaps = []
@@ -195,7 +195,7 @@ def ttv(FILEPATH, DATASET, TRAINRATIO, TESTRATIO, VAL_RATIO):
     
     #read seqs
     with open(in_name, 'r') as f:
-        seqs = f.read().split("\n")[:-1]
+        seqs = f.read().splitlines()
     random.shuffle(seqs)
     seqs = np.asarray(seqs)
     train, test, val = np.split(seqs, [int(len(seqs)*TRAINRATIO), int(len(seqs)*(TRAINRATIO+TESTRATIO))])

@@ -39,7 +39,7 @@ class MetricTracker(L.Callback):
             self._record(trainer, "val")
 
 
-def train(args, data_name, train_seqs, val_seqs, seq_depth):
+def train(args, data_name, train_seqs, val_seqs, seq_depth, inputs=None):
     seq_len = train_seqs.shape[1]
     if train_seqs.shape[0] < args.batch_size:
         raise ValueError(
@@ -97,9 +97,15 @@ def train(args, data_name, train_seqs, val_seqs, seq_depth):
         **geometry_options,
     )
 
+    from utils.provenance import manifest, dump
+    record = manifest(output / run_name, args, model, inputs or {}, dataset=data_name,
+                      sampler_seed=sampler_seed, cov_loss_weight=cov_loss_weight,
+                      train_shape=train_seqs.shape, validation_shape=val_seqs.shape,
+                      monitor="val_elbo_loss")
     tracker = MetricTracker()
     trainer = L.Trainer(
         max_epochs=args.epochs,
+        deterministic=True if getattr(args, "deterministic", False) else None,
         devices=1,
         default_root_dir=str(output),
         callbacks=[
@@ -110,6 +116,9 @@ def train(args, data_name, train_seqs, val_seqs, seq_depth):
     with torch.autograd.set_detect_anomaly(args.debug_anomaly):
         trainer.fit(model, data)
 
+    best = trainer.checkpoint_callback
+    dump(record / "checkpoint.json", {"best": best.best_model_path,
+         "val_elbo_loss": float(best.best_model_score) if best.best_model_score is not None else None})
     fig, axes = plt.subplots(len(LEARNING_CURVES), 1, figsize=(12, 16))
     for ax, (metric, title) in zip(axes, LEARNING_CURVES.items()):
         ax.set_title(title)

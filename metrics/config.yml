@@ -19,8 +19,7 @@ seqConfig:
   
 
 metricsConfig:
-  sequences_name_pattern: "PF00069"
-  name: "[torch]ProGenLite-DATASET-PF00069uniprot-E3500-Prior-riemannian_normal-Post-wrapped_normal-Curv1.0-LD5-LR2e-05_BS-1000_CLW167000"
+  name: "EvoGen"
   retrain: true
   which_vis: 
     hams: True
@@ -30,7 +29,6 @@ metricsConfig:
   r20_pss: "4000"
   r20_start: "1"
   r20_end: "10"
-  L: 168
   A: 21
   ALPHA: "-ACDEFGHIKLMNPQRSTVWY"
   zoom: false
