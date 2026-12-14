@@ -1,0 +1,10 @@
+[
+  {
+    "run": "demo",
+    "reference": "../PottsReplay/demo/sample/panel_01/accepted.nwk",
+    "truth": "../PottsReplay/demo/sample/panel_01/all_nodes.fa",
+    "trees": {"identity": "../PottsReplay/demo/sample/panel_01/accepted.nwk"},
+    "ancestors": {"identity": "../PottsReplay/demo/sample/panel_01/all_nodes.fa"},
+    "nj_tips": "../PottsReplay/demo/sample/panel_01/tips.fa"
+  }
+]
