@@ -1,13 +1,24 @@
 import argparse
+from pathlib import Path
 
-def progen_args():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("-v", "--version", type=float, choices=[4.8, 4.96, 4.98], default=4.98,
-                    help="Choose between model version 4.8,4.96,4.98")
-    
+from utils.model_selection import MODEL_NAMES
+
+
+VERSION_DEFAULTS = {
+    "hyperbolic": dict(epochs=3500, latent_dim=7, batch_size=1000,
+                       correlation_multiplier=1000.0, num_divergence_strata=10),
+    "euclidean": dict(epochs=2500, latent_dim=5, batch_size=400,
+                      correlation_multiplier=2.0, num_divergence_strata=0),
+}
+
+def hyperevogen_args():
+    parser = argparse.ArgumentParser(description="Train or run EvoGen on aligned protein sequences.")
+    parser.add_argument("-v", "--version", choices=MODEL_NAMES,
+                        help="Latent geometry. Defaults to hyperbolic for training or infers it from a standard checkpoint path.")
+
     parser.add_argument("-o", "--output", default='./results',
                     help="Specify a path to a folder in which the outputs of model training will go. Creates a results folder in current dir by default.")
-    
+
     # Mutually exclusive behavior: load or train model 
     group = parser.add_mutually_exclusive_group(required=True)
 
@@ -36,7 +47,7 @@ def progen_args():
                     help="Specify path to a file of sequences to pass to model training")
     
     parser.add_argument("--sweep_fragments", action="store_true",
-                    help="Attempt to sweep fragmentary sequences before munging columns by gap %. Assumes hmmer alignment and lowercase on insertions.")
+                        help="Filter likely fragments before masking columns by gap percentage. Assumes lowercase insertions.")
     
     parser.add_argument("-gap", "--gap_threshold", type=int, default=20,
                     help="Specify the maximum percentage of gaps allowed for a column to be passed through preprocessing")
@@ -51,28 +62,49 @@ def progen_args():
                     help="Specify the degree of similarity for filtering")
 
     # Initialize Hyperparameters
-    parser.add_argument("-e", "--epochs", type=int, default=3500,
+    parser.add_argument("-e", "--epochs", type=int,
                     help="Specify the number of training epochs")
     
     parser.add_argument("--prior", default='riemannian_normal',
-                    help="Specify the prior")
+                    help="Hyperbolic prior distribution")
     parser.add_argument("--post", default='wrapped_normal',
-                    help="Specify the post")
+                    help="Hyperbolic posterior distribution")
     
     parser.add_argument("-c", "--curvature", type=float, default=1.0,
-                    help="Specify the curvature")
+                    help="Hyperbolic curvature")
     
     parser.add_argument("-lr", "--learning_rate", type=float, default=2e-5,
                     help="Specify the learning rate")
         
-    parser.add_argument("-ld", "--latent_dim", type=int, default=5,
+    parser.add_argument("-ld", "--latent_dim", type=int,
                     help="Specify the dimension of the latent space")
     
-    parser.add_argument("-bs", "--batch_size", type=int, default=400,
+    parser.add_argument("-bs", "--batch_size", type=int,
                     help="Specify the batch size")
     
     parser.add_argument("-dt", "--pdist_threshold", type=float, default=0.3,
-                    help="For v4.98 only, specify the distance cuttoff for the correlation loss")
+                    help="Raw p-distance cutoff for the correlation loss (0 disables the cutoff).")
+
+    parser.add_argument("--cov_loss_weight", type=float,
+                        help="Covariance loss weight. Defaults to batch size times alignment length.")
+    parser.add_argument("--distance_loss_weight", type=float, default=1.0,
+                        help="Weight of the latent distance objective (default 1.0).")
+    parser.add_argument("--correlation_multiplier", type=float,
+                        help="Magnitude of the negative Pearson term (hyperbolic: 1000, euclidean: 2).")
+    parser.add_argument("--vae_updates", type=int, default=5,
+                        help="VAE optimizer updates per training minibatch (default 5).")
+    parser.add_argument("--max_bad_gradient_updates", type=int, default=5,
+                        help="Stop training after this many skipped non-finite gradient updates (default 5).")
+    parser.add_argument("--debug_anomaly", action="store_true",
+                        help="Raise on invalid backward operations with a PyTorch traceback.")
+    parser.add_argument("--num_divergence_strata", type=int,
+                        help="Number of consensus-divergence strata (hyperbolic: 10, euclidean: 0 for shuffled batches).")
+    parser.add_argument("--gap_token", type=int, choices=[0],
+                        help="Pass 0 to ignore gaps when computing consensus divergence. Gaps count by default.")
+    parser.add_argument("--sampler_seed", type=int,
+                        help="Seed for training batch order. Defaults to a random seed.")
+    parser.add_argument("--num_workers", type=int, default=2,
+                        help="Number of data loading workers (default 2).")
 
     parser.add_argument("-pd", "--pat_dist", action="store_true", 
                     help="Calculate patristic distances")
@@ -101,10 +133,31 @@ def progen_args():
     
     parser.add_argument("-m", "--mixture", action="store_true", help="Enable the mixture model")
 
-    parser.add_argument("-m_val", "--mixture_vals", nargs="*", type=float, default=[10,0.4,0.2],
+    parser.add_argument("-m_val", "--mixture_vals", nargs=3, type=float, default=[10,0.4,0.2],
     help="Tweak the mixture between hamming and embedding distance. Mixture is created using a" \
     "sigmoid. You may provide: a b window ; where a is the slope of the sigmoid cutoff," \
     " b is the p-dist mixture cutoff, and the window refers to size of the of the window around" \
     "the cuttoff to average over and scale the distances by."
 )
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.load:
+        run_name = Path(args.load).parent.name
+        checkpoint_version = next(
+            (version for version, name in MODEL_NAMES.items() if run_name.startswith(f"{name}-")),
+            None,
+        )
+        if checkpoint_version and args.version and args.version != checkpoint_version:
+            parser.error(f"Checkpoint directory indicates --version {checkpoint_version}")
+        args.version = args.version or checkpoint_version
+    args.version = args.version or "hyperbolic"
+    for key, default in VERSION_DEFAULTS[args.version].items():
+        if getattr(args, key) is None:
+            setattr(args, key, default)
+
+    if args.train and args.batch_size < 2:
+        parser.error("--batch_size must be at least 2 for training")
+    if min(args.vae_updates, args.max_bad_gradient_updates) < 1:
+        parser.error("--vae_updates and --max_bad_gradient_updates must be positive")
+    if min(args.num_workers, args.num_divergence_strata) < 0 or (args.sampler_seed is not None and args.sampler_seed < 0):
+        parser.error("--num_workers, --num_divergence_strata, and --sampler_seed must be nonnegative")
+    return args

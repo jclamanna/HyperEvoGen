@@ -36,7 +36,7 @@ def plot_hams(labels, paths, seqConfig, metricsConfig,visConfig):
 
     for label in labels:
         print("computing hams for:\t", label)
-        if label.lower() == "progenat":
+        if label.lower() in {"hyperevogen", "eucevogen"}:
             seqs = loadSeqs(paths["gen_path"], names=metricsConfig['ALPHA'])[0][0:metricsConfig['keep_hams']]
         elif label.lower() == "target":
             seqs = loadSeqs(paths["test_path"])[0][0:metricsConfig['keep_hams']]
@@ -90,7 +90,7 @@ def plot_hams_loglog(labels, paths, seqConfig, metricsConfig,visConfig):
 
     for label in labels:      
         print("computing hams for:\t", label)
-        if label.lower() == "progenat":
+        if label.lower() in {"hyperevogen", "eucevogen"}:
             seqs = loadSeqs(paths["gen_path"], names=metricsConfig['ALPHA'])[0][0:metricsConfig['keep_hams']]
         elif label.lower() == "target":
             seqs = loadSeqs(paths["test_path"])[0][0:metricsConfig['keep_hams']]

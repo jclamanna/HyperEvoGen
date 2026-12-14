@@ -4,9 +4,13 @@ seqConfig:
     run_model: true
     color_set: "black"
     z_order: 100
-  ProGenAT:
+  HyperEvoGen:
     run_model: True
     color_set: "red"
+    z_order: 20
+  EucEvoGen:
+    run_model: True
+    color_set: "blue"
     z_order: 20
   Indep:
     run_model: True

@@ -19,7 +19,7 @@ def make_covars(paths, labels, seqConfig, metricsConfig,visConfig):
     print("\t\tmaking covars")
     print("computing all bvms")
     for label in labels:
-        if label.lower() == "progenat":
+        if label.lower() in {"hyperevogen", "eucevogen"}:
             get_bvms(label, paths["gen_path"], paths, metricsConfig)
         elif label.lower() == "target":
             get_bvms(label, paths["test_path"], paths, metricsConfig)
@@ -28,7 +28,7 @@ def make_covars(paths, labels, seqConfig, metricsConfig,visConfig):
     
     print("computing all covars")
     for label in labels:
-            if label.lower() == "progenat":
+            if label.lower() in {"hyperevogen", "eucevogen"}:
                 get_covars(label, metricsConfig["name"], paths, paths["bvms_path"] + "bvms_" + metricsConfig["name"]+ ".npy")
             else: 
                 get_covars(label, metricsConfig["name"], paths, paths["bvms_path"] + "bvms_" + label + ".npy")
@@ -39,7 +39,7 @@ def make_covars(paths, labels, seqConfig, metricsConfig,visConfig):
     
 def get_bvms(label, msa_file, paths, metricsConfig):
     print("bvms for: ", label) 
-    if label.lower() == "progenat":
+    if label.lower() in {"hyperevogen", "eucevogen"}:
         save_name = paths["bvms_path"] + "bvms_" + metricsConfig['name'] 
     else:
         save_name = paths["bvms_path"] + "bvms_" + label
@@ -74,7 +74,7 @@ def compute_bvms(seqs, q, weights, nrmlz=True):
 def get_covars(label, name, paths, bvms_file):
     print("covars for: ", label)
 
-    if label.lower() == "progenat":
+    if label.lower() in {"hyperevogen", "eucevogen"}:
         save_name = paths["covars_path"] + "covars_" + name 
     else:
         save_name = paths["covars_path"] + "covars_" + label
@@ -114,7 +114,7 @@ def plot_covars(labels, paths, name, seqConfig, visConfig):
     patches = []
     for label in labels:
         print("\t\t\t\t\tcovar corrs for:\ttest\t\tvs\t\t", label)
-        if label.lower() == "progenat":
+        if label.lower() in {"hyperevogen", "eucevogen"}:
             covars = np.load(paths["covars_path"]+"covars_"+name+".npy")
         for cov in covars_dir:
             if label.lower() in cov.lower():

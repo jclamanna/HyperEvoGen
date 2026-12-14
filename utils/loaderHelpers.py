@@ -14,7 +14,6 @@ import datashader.transfer_functions as tf
 from datashader import reductions as rd
 from datashader.utils import export_image
 from collections import Counter
-import cupy as cp
 import random
 from collections import Counter
 import dendropy
@@ -43,6 +42,8 @@ def pairwise_hamming_distance_v2(points):
     return distance_matrix
 
 def poincare_distance_gpu(x, y, curvature=None):
+    import cupy as cp
+
     norm_x = cp.linalg.norm(x)
     norm_y = cp.linalg.norm(y)
     norm_diff = cp.linalg.norm(x - y)
@@ -55,6 +56,8 @@ def poincare_distance_gpu(x, y, curvature=None):
 
 def distance_matrix_hyperbolic_gpu(points, curvature=None):
     """Compute pairwise Poincaré distances using CuPy for speed."""
+    import cupy as cp
+
     points_cp = cp.asarray(points)
     num_points = points_cp.shape[0]
     distance_matrix = cp.zeros((num_points, num_points), dtype=cp.float32)
@@ -492,16 +495,20 @@ def attach_sequences_by_name(tree, sequence_dict, anno):
         if label and label in sequence_dict:
                 node.annotations.add_new(anno, sequence_dict[label])
 
-def get_or_compute_distance_matrices(sequences, tip_seqs_oh, curvature, sampling_name, base_path):
+def get_or_compute_distance_matrices(sequences, tip_seqs_oh, curvature, sampling_name, base_path, *, geometry="hyperbolic"):
     # File paths
-    embedding_path = os.path.join(base_path, f"{sampling_name}_embedding.npy")
+    embedding_suffix = "embedding_euclidean" if geometry == "euclidean" else "embedding"
+    embedding_path = os.path.join(base_path, f"{sampling_name}_{embedding_suffix}.npy")
     hamming_path = os.path.join(base_path, f"{sampling_name}_hamming.npy")
     
     # Load or compute embedding matrix
     if os.path.exists(embedding_path):
         distance_matrix_e = np.load(embedding_path)
     else:
-        distance_matrix_e = distance_matrix_hyperbolic_gpu(sequences, curvature)
+        if geometry == "euclidean":
+            distance_matrix_e = distance_matrix_euclidiean(sequences)
+        else:
+            distance_matrix_e = distance_matrix_hyperbolic_gpu(sequences, curvature)
         np.save(embedding_path, distance_matrix_e)
 
     # Load or compute hamming matrix
@@ -776,7 +783,7 @@ def reconstruct_nj(tree, ONE_HOT, alpha: str, trained_model, device, cache, atta
                 zA = trained_model.encoder(pair_tensor[0].unsqueeze(0)).embedding[0]
                 zB = trained_model.encoder(pair_tensor[1].unsqueeze(0)).embedding[0]
 
-            z_mid = density_aware_midpoint(zA, zB, cache, k_attach=attach_k)
+            z_mid = (zA + zB) / 2 if cache is None else density_aware_midpoint(zA, zB, cache, k_attach=attach_k)
 
             with torch.no_grad():
                 dec_out = trained_model.decoder(z_mid.unsqueeze(0))

@@ -1,72 +1,61 @@
-# ProGenAT Command Line Interface
-A command line tool for custom training of the ProGenAT model. 
+# EvoGen
 
-## Getting Started
-You can train a model using ```-t``` by providing either a path to a multiple sequence alignment (MSA) file or a valid InterPro accession name (i.e. PF00010). In the later case, the MSA will be downloaded automatically from the InterPro database. This file will then go through preprocessing and be split into training, testing, and validation sets. The ratios for this split can be specified using floats passed with -tr for training and -vr for validation, with the remainder being used for testing set.
+Train a variational autoencoder on an aligned protein family. Select `--version hyperbolic` for HyperEvoGen or `--version euclidean` for EucEvoGen. The CLI can also load a Lightning checkpoint for sequence generation, evaluation, tree inference, and ancestral sequence reconstruction.
 
-ex.: ```progen.py -t path_to_msa_file -tr train_ratio -vr vaidation_ratio```
+## Train or load a model
 
-Various hyperparameters for training like epochs (```-e```), learning rate (```-lr```), and others can be specified using flags listed in the **Command Line Arguments** section.
+Run commands from the repository root. Use `--fasta` for an aligned FASTA or omit it for a Stockholm alignment. To fetch a full Pfam alignment from InterPro, pass the accession as the value of `--train` and add `--pfam`.
 
-A model trained previously can be loaded with ```-l``` given a path to its pytorch model checkpoint.
+```bash
+python controller.py --help
+python controller.py --version hyperbolic --train alignment.fasta --fasta --no_test
+python controller.py --version euclidean --train alignment.fasta --fasta --no_test
+```
 
-ex.: ```progen.py -l path_to_model_checkpoint```
+HyperEvoGen is the default when training. Preprocessing writes the alignment mask and splits to `preprocessing/<dataset>/`. Use `--dataset_name` to set the directory name explicitly. To train both models on the same data, use `--no_preproc` for the second run and keep the dataset name and split ratios the same. The default split is 70% training, 10% validation, and 20% testing.
 
-## Output 
-By default, running model training will save metrics and visualization results in a directory named ```/results``` in the same directory as the main. Unique model training outputs will be output here in folders, whose names will be formatted with training set name as well as all the hyperparameters used for that model as follows: 
+Training writes checkpoints to `results/checkpoints/<run>/` and learning curves to `results/<run>/plots/`. Use `--output` to change the results directory. The CLI infers the geometry from the checkpoint's run directory when `--version` is omitted.
 
-```ProGenAT-DATASET-{DATASET NAME}-E{EPOCHS}-TR{TRAIN RATIO}-VR{VALIDATION RATIO}-Curv{CURVATURE}-LD{LATENT DIMENSION}-LR{LEARNING RATE}_BS-{BATCH SIZE}_CLW{COVARIANCE LOSS WEIGHT}_v{VERSION NUMBER}```
+```bash
+python controller.py --load results/checkpoints/<run>/<file>.ckpt --no_test
+```
 
-Within ```/results``` is a folder ```/checkpoints``` that will store all the checkpoints of different training runs. 
+For a Euclidean checkpoint copied outside its original run directory, pass `--version euclidean`. Also supply `--dataset_name` and the original split ratios when an analysis needs the preprocessed splits.
 
-By using ```-o```, you can specify a path to a custom output folder instead of ```/results```.
+## Training options
 
-ex.: ```progen.py -t -o path_to_output_folder -t path_to_msa_file```
+Both models train on one device and attempt five Adam updates on each minibatch. Every update uses the VAE loss, covariance loss, and weighted distance loss. Non-finite gradients skip the affected update.
 
-## Metrics Calculations
-Various metrics calculations will be performed (Covariance, r20, and Hamming) comparing model generated sequences to the testing set and independently generated sequences. These run by default when training or loading a model, running with the ```--no_test``` flag will skip all of these. The results and visualizations of these calculations will be saved in the ```/plots``` folder in the model's output directory. 
+| Option | HyperEvoGen | EucEvoGen |
+|---|---|---|
+| `--epochs` | 3500 | 2500 |
+| `--latent_dim` | 7 | 5 |
+| `--batch_size` | 1000 | 400 |
+| `--learning_rate` | `2e-5` | `2e-5` |
+| `--curvature` | 1.0 | Euclidean geometry |
+| `--prior` / `--post` | Riemannian normal / wrapped normal | Standard normal / diagonal Gaussian |
+| `--correlation_multiplier` | 1000 | 2 |
+| `--num_divergence_strata` | 10 | 0 (shuffled batches) |
+| Distance correlation target | Saturation-corrected p-distance | Raw p-distance |
 
-## Neighbor Joining
-You can provide a file of tip sequences that you wish to perform a neighbor joining algorithm on using ```-s```. Two newick tree files will then be created, one using pariwise hamming distance and another using hyperbolic distance. Accompanying images of these trees will also be generated. These results will be saved in a ```/NeighborJoining``` folder in the output directory.
+The `--curvature`, `--prior`, and `--post` options apply to HyperEvoGen. To switch between shuffled and divergence-stratified batches, set `--num_divergence_strata` to 0 or a positive integer.
 
-## Command Line Arguments
+| Shared option | Default |
+|---|---|
+| `--pdist_threshold` | 0.3 on the fraction of mismatched sites. Set to 0 to disable the cutoff. |
+| `--cov_loss_weight` | Batch size × alignment length |
+| `--distance_loss_weight` | 1.0 |
+| `--vae_updates` | 5 updates on the same minibatch |
+| `--max_bad_gradient_updates` | 5 skipped updates before training stops |
+| `--debug_anomaly` | Off. Enable to trace non-finite backward operations. |
+| `--gap_token` | Unset. Pass 0 to exclude gaps from consensus-divergence stratification. |
+| `--sampler_seed` | Random. Set an integer to reproduce batch ordering. |
+| `--num_workers` | 2 |
 
-```-t```, ```--train```: Specify a path to a sequence alignment file to train a new model on.
+Each training split must contain at least one full minibatch. For smaller datasets, lower `--batch_size`.
 
-```-l```, ```--load```: Loads a trained model checkpoint at specified path.
+## Evaluation and phylogeny
 
-```-s```, ```--sequences```: Specify path to a file of sequences to pass to model training
+With evaluation enabled, the controller samples model-generated sequences and an independent per-site baseline, then uses `metrics/config.yml` to select Hamming, covariance, and higher-order marginal plots. Hamming and higher-order marginals use the native extensions in `metrics/utils/`. If the bundled binaries do not match the environment, rebuild them from that directory with `python setup.py build_ext --inplace` in an environment with `numpy.distutils` and a C compiler.
 
-```-v```, ```--version```: Choose between model version 4.8 or 4.96.
-
-```-o```, ```--output```: Specify a path to a folder in which the outputs of model training will go. Creates folder /results in current dir by default. 
-
-```--no_preproc```: Disable preprocessing.
-
-```--no_test```: Skip testing step.
-
-```-tr```, ```--train_ratio```: Specify the ratio of how much of the data will be used for training.
-    
-```-vr```, ```--val_ratio```: Specify the ratio of how much of the data will be used for validation.
-
-```-ds```, ```--deg_similarity```: Specify the degree of similarity for filtering
-
-```-e```, ```--epochs```: Specify the number of training epochs.
-
-```--prior```: Specify the prior distribution.
- 
-```--post```: Specify the posterior distribution.
-
-```-c```, ```--curvature```: Specify the curvature.
-
-```-lr```, ```--learning_rate```: Specify the learning rate.
-    
-```-ld```, ```--latent_dim```: Specify the dimension of the latent space.
-
-```-bs```, ```--batch_size```: Specify the batch size.
-
-```-s```, ```--sequences```: Specify path to sequence file for testing and metrics.
-```-bl```, ```--branch_length```: Specify the branch length for metrics calculation.
-    
-```-td```, ```--tree_depth```: Specify the tree depth for metrics calculation.
-
+Use `--sequences` for neighbor joining and `--ancestral_seq_recon` for ASR. Each model uses distances in its latent geometry. HyperEvoGen reconstructs ancestors using density-aware midpoints, while EucEvoGen decodes the arithmetic midpoint between child embeddings. With ASR, `--newick` supplies an existing tree and the FASTA identifiers must match its leaf labels.

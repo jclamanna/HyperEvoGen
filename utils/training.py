@@ -1,116 +1,124 @@
-import os
+import random
+from pathlib import Path
 
-import seaborn as sns
-colors = sns.color_palette('pastel')
-from matplotlib import pyplot as plt
-import torch
-torch.set_float32_matmul_precision('high')
+import matplotlib.pyplot as plt
 import pytorch_lightning as L
+import torch
 
-from utils.seqload import loadSeqs
-from utils.preProcessing import *
+from utils.model_common import MyDataModule
+from utils.model_selection import MODEL_NAMES, get_model_class
+
+
+LEARNING_CURVES = {
+    "elbo_loss": "ELBO loss",
+    "vae_acc": "Reconstruction accuracy",
+    "cov_loss": "Covariance loss",
+    "embed_dist_loss": "Embedding distance loss",
+    "elbo_dist_loss": "ELBO + weighted distance loss",
+}
+
+
+class MetricTracker(L.Callback):
+    def __init__(self):
+        self.collection = {
+            f"{stage}_{metric}": []
+            for stage in ("train", "val")
+            for metric in LEARNING_CURVES
+        }
+
+    def _record(self, trainer, stage):
+        for metric in LEARNING_CURVES:
+            key = f"{stage}_{metric}"
+            self.collection[key].append(trainer.callback_metrics[key].item())
+
+    def on_train_epoch_end(self, trainer, pl_module):
+        self._record(trainer, "train")
+
+    def on_validation_epoch_end(self, trainer, pl_module):
+        if not trainer.sanity_checking:
+            self._record(trainer, "val")
+
 
 def train(args, data_name, train_seqs, val_seqs, seq_depth):
-    if args.version == 4.8:
-        from ProGenAT_v4_80 import MyDataModule, MetricTracker, ProGenAT
-    elif args.version == 4.96:
-        from ProGenAT_v4_96 import MyDataModule, MetricTracker, ProGenAT
-    elif args.version == 4.98:
-        from ProGenAT_v4_98 import MyDataModule, MetricTracker, ProGenAT
-    
-    P_DIST_THRESHOLD = args.pdist_threshold
-    SEQ_LEN = train_seqs.shape[-1]
+    seq_len = train_seqs.shape[1]
+    if train_seqs.shape[0] < args.batch_size:
+        raise ValueError(
+            f"Training split has {train_seqs.shape[0]} sequences. "
+            "Set --batch_size to fit at least one full minibatch."
+        )
+    if val_seqs.shape[0] == 0 or val_seqs.shape[1] != seq_len:
+        raise ValueError("Validation requires a nonempty alignment matching the training length.")
 
-    # Hyperparameters
-    EPOCHS = args.epochs
-    PRIOR = args.prior
-    POSTERIOR = args.post
-    LATENT_DIM = args.latent_dim
-    LEARNING_RATE = args.learning_rate
-    BATCH_SIZE = args.batch_size # This is batch_size per replica. Best performance we got was using global batch size of 400
-    curvature = args.curvature
+    cov_loss_weight = args.cov_loss_weight
+    if cov_loss_weight is None:
+        cov_loss_weight = args.batch_size * seq_len
 
-    COV_LOSS_WEIGHT = BATCH_SIZE * SEQ_LEN
-    
-    VERSION = f"ProGenAT-{data_name}-E{EPOCHS}-TR{args.train_ratio}-VR{args.val_ratio}-Curv{curvature}-LD{LATENT_DIM}-LR{LEARNING_RATE}-BS{BATCH_SIZE}-CLW{COV_LOSS_WEIGHT}-v{args.version}"
+    model_name = MODEL_NAMES[args.version]
+    geometry_tag = f"-Curv{args.curvature}" if args.version == "hyperbolic" else ""
+    run_name = (
+        f"{model_name}-{data_name}-E{args.epochs}-TR{args.train_ratio}-VR{args.val_ratio}"
+        f"{geometry_tag}-LD{args.latent_dim}-LR{args.learning_rate}"
+        f"-BS{args.batch_size}-CLW{cov_loss_weight:g}-PD{args.pdist_threshold:g}"
+        f"-DW{args.distance_loss_weight:g}-CM{args.correlation_multiplier:g}-U{args.vae_updates}"
+    )
+    output = Path(args.output)
+    plot_dir = output / run_name / "plots"
+    checkpoint_dir = output / "checkpoints" / run_name
+    plot_dir.mkdir(parents=True, exist_ok=True)
 
-    results_save_dir = f"{args.output}/{VERSION}/plots/"
-    model_save_dir = f"{args.output}/checkpoints/{VERSION}"
-    print("##################################################")
-    print("##################################################")
-    print("version:", VERSION)
-    print("##################################################")
-    print("##################################################")
-    for dir in [results_save_dir, model_save_dir]:
-        if not os.path.exists(dir):
-            os.makedirs(dir)
+    sampler_seed = args.sampler_seed
+    if sampler_seed is None:
+        sampler_seed = random.randrange(100000)
+    print(f"Training {run_name} with sampler seed {sampler_seed}")
 
-    torch.cuda.empty_cache()
-    metric_tracker = MetricTracker()
-    dm = MyDataModule(BATCH_SIZE, seq_depth)
-    dm.set_data(data={'train': train_seqs, 'valid': val_seqs})
-    dm.setup(stage='fit')
-
-
-    lightning_model = ProGenAT(
-        input_shape=(SEQ_LEN, seq_depth),
-        latent_dim=LATENT_DIM,
-        vae_learning_rate=LEARNING_RATE,
-        adv_learning_rate=LEARNING_RATE/10,
-        curvature=curvature,
-        posterior=POSTERIOR,
-        prior=PRIOR,
-        cov_loss_weight=COV_LOSS_WEIGHT,
-        p_dist_threshold=P_DIST_THRESHOLD
+    data = MyDataModule(
+        batch_size=args.batch_size,
+        seq_depth=seq_depth,
+        num_divergence_strata=args.num_divergence_strata,
+        gap_token=args.gap_token,
+        sampler_seed=sampler_seed,
+        num_workers=args.num_workers,
+    )
+    data.set_data({"train": train_seqs, "valid": val_seqs})
+    model_class = get_model_class(args.version)
+    geometry_options = {}
+    if args.version == "hyperbolic":
+        geometry_options = dict(curvature=args.curvature, posterior=args.post, prior=args.prior)
+    model = model_class(
+        input_shape=(seq_len, seq_depth),
+        latent_dim=args.latent_dim,
+        vae_learning_rate=args.learning_rate,
+        cov_loss_weight=cov_loss_weight,
+        p_dist_threshold=args.pdist_threshold,
+        distance_loss_weight=args.distance_loss_weight,
+        correlation_multiplier=args.correlation_multiplier,
+        vae_updates=args.vae_updates,
+        max_bad_gradient_updates=args.max_bad_gradient_updates,
+        **geometry_options,
     )
 
+    tracker = MetricTracker()
     trainer = L.Trainer(
-        max_epochs=EPOCHS,
-        enable_checkpointing=True,
-        enable_progress_bar=True,
-        
+        max_epochs=args.epochs,
+        devices=1,
+        default_root_dir=str(output),
         callbacks=[
-            metric_tracker,
-            L.callbacks.ModelCheckpoint(dirpath=model_save_dir, monitor='val_elbo_loss'),
-        ]
+            tracker,
+            L.callbacks.ModelCheckpoint(dirpath=checkpoint_dir, monitor="val_elbo_loss"),
+        ],
     )
-    trainer.fit(lightning_model, dm)
+    with torch.autograd.set_detect_anomaly(args.debug_anomaly):
+        trainer.fit(model, data)
 
-    # Accessing training and validation loss
-    history = metric_tracker.collection
-    """## Plot"""
-    fig = plt.figure(figsize=(12, 22))
-    # red dashes, blue squares and green triangles
-    num_plots = 7
-    effective_epochs = len(history['train_elbo_loss'])
-    plt.subplot(num_plots, 1, 1)
-    plt.title("ELBO Loss")
-    plt.plot(range(effective_epochs), history['train_elbo_loss'])
-    plt.plot(range(effective_epochs), history['val_elbo_loss'][:-1])
-    plt.subplot(num_plots, 1, 2)
-    plt.title("VAE Acc")
-    plt.plot(range(effective_epochs), history['train_vae_acc'])
-    plt.plot(range(effective_epochs), history['val_vae_acc'][:-1])
-    plt.subplot(num_plots, 1, 3)
-    plt.title("Disc. Loss")
-    plt.plot(range(effective_epochs), history['train_disc_loss'])
-    plt.plot(range(effective_epochs), history['val_disc_loss'][:-1])
-    plt.subplot(num_plots, 1, 4)
-    plt.title("Generative loss")
-    plt.plot(range(effective_epochs), history['train_gen_loss'])
-    plt.plot(range(effective_epochs), history['val_gen_loss'][:-1])
-    plt.subplot(num_plots, 1, 5)
-    plt.title("Disc. Acc")
-    plt.plot(range(effective_epochs), history['train_disc_acc'])
-    plt.plot(range(effective_epochs), history['val_disc_acc'][:-1])
-    plt.subplot(num_plots, 1, 6)
-    plt.title("Covars Loss")
-    plt.plot(range(effective_epochs), history['train_cov_loss'])
-    plt.plot(range(effective_epochs), history['val_cov_loss'][:-1])
-    plt.subplot(num_plots, 1, 7)
-    plt.title("Embedding Dist Loss")
-    plt.plot(range(effective_epochs), history['train_embed_dist_loss'])
-    plt.plot(range(effective_epochs), history['val_embed_dist_loss'][:-1])
-    plt.savefig(results_save_dir + f"LearningCurve-{VERSION}.png")
+    fig, axes = plt.subplots(len(LEARNING_CURVES), 1, figsize=(12, 16))
+    for ax, (metric, title) in zip(axes, LEARNING_CURVES.items()):
+        ax.set_title(title)
+        for stage in ("train", "val"):
+            values = tracker.collection[f"{stage}_{metric}"]
+            ax.plot(range(1, len(values) + 1), values, label=stage)
+        ax.legend()
+    fig.tight_layout()
+    fig.savefig(plot_dir / "learning_curves.png")
+    plt.close(fig)
 
-    return lightning_model, VERSION
+    return model, run_name
