@@ -52,3 +52,17 @@ The default demo repeated exactly across 19 non-JSON outputs, and a 512-tip, 250
 - inputs/PF00069_reshape.npy: float64 upper-triangular 3507 x 3507 matrix in site-major order, alphabet -ACDEFGHIKLMNPQRSTVWY. The model is supplied as fitted input, not re-estimated here.
 
 To verify package files on Linux, run sha256sum -c SHA256SUMS.
+
+## Tree modes
+
+    python pipeline.py tree --out equal --tree-mode ultrametric --tips 100000 --steps 4000 --tree-seed 123
+    python pipeline.py tree --out archive --tree-mode original --original-tree ~/tree_100ktips_4ksteps.nwk
+
+Ultrametric (default) generates a new Yule tree with equal proposal depths.
+Original replays the specific historical Newick, not a fitted generator. Requires
+the separate unmodified private archive (SHA-256 b97bba665f0ad927ef1779af9e5aa098ab8771b8e11d95b8a78a44405ca395c9).
+It fixes 100000 tips, max depth 4000, no tree seed. Non-root edges sum to 11213841.
+The fractional stem above the root is ignored. Depths are MC proposals, not
+accepted substitutions. See tree/depths.json. Subsequent simulate and sample
+commands inherit the mode. New MC draws and panel selections do not recover
+historical sequences. The two trees also differ in topology.
