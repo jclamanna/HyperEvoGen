@@ -11,3 +11,19 @@ preprocessing/
 lightning_logs/
 results/
 *.ckpt
+
+# Local experiment submission scripts
+replay3/
+replay3tree/
+
+# Simulation and benchmark outputs
+PottsReplay/demo*/
+PottsReplay/kinase*/
+benchmark_demo*/
+
+# Private historical tree
+tree_100ktips_4ksteps.nwk
+
+# Local patches and job logs
+*.patch
+slurm-*.out
